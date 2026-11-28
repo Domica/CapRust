@@ -111,7 +111,7 @@ class TimelineView(context: Context) : View(context) {
                 val c = clips.getJSONObject(i)
                 if (c.optInt("track_index", 0) != row) continue
                 val start = c.optLong("start_time_ms")
-                val dur = c.optLong("duration_ms", 1)
+                val dur = c.optLong("duration_ms", 1L)
                 val left = labelWidth + start.toFloat() / msPerPx
                 val right = labelWidth + (start + dur).toFloat() / msPerPx
                 // Never narrower than a few pixels: a one-frame clip at
