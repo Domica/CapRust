@@ -340,10 +340,11 @@ class EditorActivity : Activity() {
                     val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
                     }
-                    try {
+                    // Some devices have no app that handles ACTION_OPEN_DOCUMENT_TREE
+                    // (no system file picker). The manual text field below is the
+                    // fallback — users can type or paste a path there.
+                    if (packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) != null) {
                         startActivityForResult(i, REQUEST_PICK_FOLDER)
-                    } catch (e: Exception) {
-                        Toast.makeText(this@EditorActivity, getString(R.string.editor_no_picker), Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -765,10 +766,8 @@ class EditorActivity : Activity() {
     /** Pick a file, copy it where the engine can read it, and import it. */
     private fun pickMedia() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
-        try {
+        if (packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) != null) {
             startActivityForResult(i, REQUEST_PICK)
-        } catch (e: Exception) {
-            Toast.makeText(this, getString(R.string.editor_no_picker), Toast.LENGTH_LONG).show()
         }
     }
 
