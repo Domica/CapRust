@@ -2525,7 +2525,7 @@ private fun seekToFraction(v: View, frac: Float) {
                 dismiss()
             })
 
-            row(getString(R.string.act_split)) { splitAt(readTimeOr(start + dur / 2)) }
+            row(getString(R.string.act_split)) { splitAt(readTimeOr(start + dur / 2L)) }
             row(getString(R.string.act_move)) { moveTo(readTimeOr(start)) }
             row(getString(R.string.act_vol_up)) {
                 setVolume(info.optDouble("volume_db", 0.0) + 6.0)
