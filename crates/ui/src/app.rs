@@ -11206,26 +11206,21 @@ impl CapRustApp {
         let top_h = usable * split;
         let bot_h = usable - top_h;
 
-        ui.allocate_ui_with_layout(
+        ui.allocate_ui(
             egui::vec2(width, top_h),
-            egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_min_height(top_h);
                 self.render_zone(ui, top);
             },
         );
-        ui.allocate_ui_with_layout(
+        ui.allocate_ui(
             egui::vec2(width, SEAM),
-            egui::Layout::top_down(egui::Align::Center),
             |ui| {
                 self.column_drag_separator(ui, SEAM * 0.5, avail_h, split, left);
             },
         );
-        ui.allocate_ui_with_layout(
+        ui.allocate_ui(
             egui::vec2(width, bot_h),
-            egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_min_height(bot_h);
                 self.render_zone(ui, bottom);
             },
         );
@@ -11294,11 +11289,9 @@ impl CapRustApp {
     fn show_zone_full(&mut self, ui: &mut egui::Ui, zone: Zone) {
         let w = ui.available_width();
         let h = ui.available_height();
-        ui.allocate_ui_with_layout(
+        ui.allocate_ui(
             egui::vec2(w, h),
-            egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.set_min_height(h);
                 self.render_zone(ui, zone);
             },
         );
