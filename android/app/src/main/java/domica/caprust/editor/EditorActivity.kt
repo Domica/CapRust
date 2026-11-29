@@ -673,7 +673,7 @@ class EditorActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int): Int = (v.toFloat() * resources.displayMetrics.density).toInt()
 
     // ---- engine ---------------------------------------------------------
 

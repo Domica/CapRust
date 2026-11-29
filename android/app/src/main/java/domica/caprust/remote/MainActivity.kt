@@ -699,7 +699,7 @@ private var logOn: Boolean
             cornerRadius = 14f * resources.displayMetrics.density
             setColor(surfaceColor())
             setStroke(
-                (1 * resources.displayMetrics.density).toInt(),
+                (1f * resources.displayMetrics.density).toInt(),
                 outlineColor(),
             )
         }
@@ -872,7 +872,7 @@ private var logOn: Boolean
         }, reconnectDelaySec() * 1000L)
     }
 
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun dp(v: Int) = (v.toFloat() * resources.displayMetrics.density).toInt()
 
     /**
      * Screen 1: reach a computer and pair with it.
