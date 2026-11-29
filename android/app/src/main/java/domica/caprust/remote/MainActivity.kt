@@ -1742,7 +1742,7 @@ private var logOn: Boolean
                     false
                 }
                 val at = try {
-                    JSONObject(body).optLong("at_ms", -1)
+                    JSONObject(body).optLong("at_ms", -1L)
                 } catch (_: Exception) {
                     -1
                 }
