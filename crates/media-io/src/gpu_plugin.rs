@@ -71,7 +71,7 @@ pub fn any_installed() -> bool {
 /// Download and install a GPU plugin for the given provider.
 ///
 /// `provider` is `"cuda"` or `"directml"`.
-/// `version` is the CapRust version (e.g. `"0.9.36"`).
+/// `version` is the CapRust version (e.g. `"0.9.37"`).
 /// `sha256` is the expected SHA-256 hex digest of the zip file, or empty
 /// to skip verification (not recommended for production).
 ///

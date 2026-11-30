@@ -15,8 +15,8 @@ android {
         // socket.
         minSdk = 21
         targetSdk = 34
-        versionCode = 30
-        versionName = "0.9.36"
+        versionCode = 31
+        versionName = "0.9.37"
     }
 
     buildTypes {

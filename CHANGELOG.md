@@ -4,6 +4,14 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.9.37] - 2026-11-30
+
+### Fixed
+- **Desktop sidebar scroll, for good.** Two fixes in `crates/ui/src/app.rs`: (1) removed the redundant outer `ScrollArea` around each zone body — panels already own their own `ScrollArea`, so the wrapper produced a double scrollbar; (2) wrapped each zone body in `ui.push_id(zone.slot(), ...)`. Most panels use a bare `ScrollArea::vertical()` with no `id_salt`, and every zone's child ui shares the same `"child"` id salt, so without a per-zone scope all zones resolved to ONE persistent scroll id — the longest panel dominated the shared offset and the other zones sat pinned at their max, unable to scroll. Regression test `crates/ui/tests/scroll_id_probe.rs` (egui `__run_test_ctx`) proves the scroll ids are now distinct per zone.
+
+### Changed
+- Version bumped to 0.9.37 across the Rust workspace, Android `versionName`/`versionCode`, README, docs, and CHANGELOG.
+
 ## [0.9.36] - 2026-11-22
 
 ### Fixed
