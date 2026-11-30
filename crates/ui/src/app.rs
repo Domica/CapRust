@@ -11339,19 +11339,30 @@ impl CapRustApp {
                 // "double scroll" report. Allocate the full remaining height
                 // instead: the card still reaches the cell edges, and there
                 // is exactly one scrollbar (the panel's own).
+                //
+                // `push_id(zone.slot())` is still required. Most panels use a
+                // bare `ScrollArea::vertical()` with no `id_salt`, so its
+                // persistent id is derived from the parent ui. Each zone is
+                // allocated with the same child-id salt ("child"), so without
+                // a per-zone scope all zones resolve to ONE scroll id: the
+                // longest panel wins and the others sit pinned at their max
+                // offset, unable to scroll. Scoping by slot gives every zone
+                // its own remembered scroll position.
                 let body_h = ui.available_height();
                 let body_w = ui.available_width();
                 ui.allocate_ui(egui::vec2(body_w, body_h), |ui| {
-                    if let Some(front) = stack.first().copied() {
-                        self.render_tab_body(ui, front);
-                    } else {
-                        ui.add_space(4.0);
-                        ui.label(
-                            egui::RichText::new(tr("menu-zone-empty"))
-                                .color(ui.visuals().weak_text_color()),
-                        );
-                        ui.add_space(4.0);
-                    }
+                    ui.push_id(zone.slot(), |ui| {
+                        if let Some(front) = stack.first().copied() {
+                            self.render_tab_body(ui, front);
+                        } else {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new(tr("menu-zone-empty"))
+                                    .color(ui.visuals().weak_text_color()),
+                            );
+                            ui.add_space(4.0);
+                        }
+                    });
                 });
             });
 
