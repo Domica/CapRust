@@ -11328,32 +11328,31 @@ impl CapRustApp {
 
                 ui.separator();
 
-                // The body takes everything that is left and scrolls.
+                // The body takes everything that is left.
                 //
-                // `auto_shrink([false, false])` is the part that matters: by
-                // default a `ScrollArea` is only as tall as its contents, so
-                // the card ended at the bottom of the panel and the rest of
-                // the zone was bare background -- the "the container does not
-                // fill the space" and "it looks like a hover highlight"
-                // reports. With it, the scroll area claims the full height
-                // the zone was given, the card reaches the edges of the cell,
-                // and a panel taller than the zone scrolls instead of
-                // spilling out of it.
-                egui::ScrollArea::vertical()
-                    .id_salt(zone.slot())
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        if let Some(front) = stack.first().copied() {
-                            self.render_tab_body(ui, front);
-                        } else {
-                            ui.add_space(4.0);
-                            ui.label(
-                                egui::RichText::new(tr("menu-zone-empty"))
-                                    .color(ui.visuals().weak_text_color()),
-                            );
-                            ui.add_space(4.0);
-                        }
-                    });
+                // Every panel rendered below owns its own ScrollArea with
+                // `auto_shrink([false, false])` (media bin, clip properties,
+                // asset browser, master chain, multicam, ...). That inner
+                // scroll area already claims the full height it is given and
+                // scrolls its own contents. Wrapping it in a second ScrollArea
+                // here produced two nested scrollbars in the sidebars -- the
+                // "double scroll" report. Allocate the full remaining height
+                // instead: the card still reaches the cell edges, and there
+                // is exactly one scrollbar (the panel's own).
+                let body_h = ui.available_height();
+                let body_w = ui.available_width();
+                ui.allocate_ui(egui::vec2(body_w, body_h), |ui| {
+                    if let Some(front) = stack.first().copied() {
+                        self.render_tab_body(ui, front);
+                    } else {
+                        ui.add_space(4.0);
+                        ui.label(
+                            egui::RichText::new(tr("menu-zone-empty"))
+                                .color(ui.visuals().weak_text_color()),
+                        );
+                        ui.add_space(4.0);
+                    }
+                });
             });
 
         // The bevel, drawn on the frame's own rect.
