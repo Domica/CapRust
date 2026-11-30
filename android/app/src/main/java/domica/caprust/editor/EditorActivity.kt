@@ -2,6 +2,7 @@ package domica.caprust.editor
 
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri

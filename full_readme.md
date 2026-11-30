@@ -13,7 +13,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.35-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.36-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -27,7 +27,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.35-win64-setup.exe`.
+1. Run `CapRust-0.9.36-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -417,6 +417,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.36** | 2026-11-22 | Desktop sidebar scroll fix (ScrollArea claims full zone height); Android file-picker guard (resolveActivity check before startActivityForResult, silent no-op on devices without a picker); Kotlin compile fixes (optLong long defaults, dp() mixed-type arithmetic, Toast.makeText Context shadowing); version bump across desktop and Android |
 | **0.9.35** | 2026-11-22 | MobileSAM and LaMa ported to `InferenceSession` with CUDA/DirectML GPU backends; three Windows variants (standard/cuda/directml); backend toasts + Properties panel display; CI `--target-dir` fix so GPU variants actually include GPU support |
 | **0.9.33** | 2026-11-21 | Slide (scrub) tool + ruler drag-to-seek; Face Restore fallback (smartblur + hqdn3d) now actually applies — full GFPGAN ONNX restore still in implementation; corrected GFPGAN model URL + SHA-256 so the model downloads |
 | **0.9.32** | 2026-11-20 | Bug fixes: downloaded file no longer vanishes on SHA-256 mismatch (.part kept for inspection, error toast reports actual vs expected hash); stranded Downloading status self-heals on restart when neither .onnx nor .part exists; Cancel/Retry buttons in Settings → AI Models |

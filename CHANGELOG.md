@@ -4,6 +4,16 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.9.36] - 2026-11-22
+
+### Fixed
+- **Desktop sidebar scroll.** `show_zone_column()` and `show_zone_full()` in `crates/ui/src/app.rs` now use `ui.allocate_ui()` instead of `ui.allocate_ui_with_layout(..., Layout::top_down(Align::Min), ...)`, so inner `ScrollArea` zones claim their full allocated height and scrolling works again.
+- **Android file-picker crash guard.** Folder picker and media picker now check `packageManager.resolveActivity()` before calling `startActivityForResult()`. Devices without a system file picker app silently no-op instead of crashing; the manual text field remains as fallback.
+- **Kotlin compile fixes.** `optLong()` long defaults (`-1L`), `dp()` mixed-type arithmetic (`v.toFloat() * density`), and `Toast.makeText(this@Activity, ...)` Context shadowing inside lambdas — all `compileDebugKotlin` errors resolved.
+
+### Changed
+- Version bumped to 0.9.36 across the Rust workspace, Android `versionName`/`versionCode`, README, docs, and CHANGELOG.
+
 ## [0.9.35] - 2026-11-22
 
 ### Added
