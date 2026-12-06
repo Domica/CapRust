@@ -1282,3 +1282,9 @@ welcome-point-shape = Odaberite izgled: Klasični (premjestivi) ili Moderni (fik
 menu-view-layout-basic = Osnovni (Preview + Timeline)
 
 update-toast-install = Preuzmi i instaliraj
+
+set-cache-title = Predmemorija projekta
+set-cache-size = Veličina na disku
+set-cache-autoclean = Automatski uklanjaj datoteke predmemorije za klipove i medije koji više nisu u projektu (pri učitavanju)
+set-cache-hint = Predmemorija sadrži sličice, valne oblike i AI rezultate (maske, inpaintani/obnovljeni video). Brisanje je sigurno - sve se regenerira. Isprazni je putem Datoteka > Očisti predmemoriju projekta.
+toast-cache-cleaned = Uklonjene zastarjele datoteke predmemorije

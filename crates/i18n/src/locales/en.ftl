@@ -1283,3 +1283,9 @@ welcome-point-shape = Pick a layout: Classic (rearrangeable) or Modern (fixed zo
 menu-view-layout-basic = Basic (Preview + Timeline)
 
 update-toast-install = Download and install
+
+set-cache-title = Project cache
+set-cache-size = Size on disk
+set-cache-autoclean = Automatically remove cache files of clips and media no longer in the project (on load)
+set-cache-hint = Cache holds thumbnails, waveforms and AI results (masks, inpainted/restored video). Clearing it is safe - everything regenerates. Empty it via File > Clear Project Cache.
+toast-cache-cleaned = Stale cache files removed

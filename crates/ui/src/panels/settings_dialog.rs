@@ -87,6 +87,9 @@ pub struct SettingsStatus {
     /// GPU backend auto-detected at app startup. `None` until detection
     /// completes, then `Some(Cuda / DirectML / Cpu)`.
     pub detected_gpu_backend: Option<caprust_media_io::inference_backend::BackendType>,
+    /// Live project cache size in bytes, memoized by the app. `None`
+    /// when no project is open. Shown in the Paths tab.
+    pub project_cache_size: Option<u64>,
 }
 
 pub fn show(
@@ -149,6 +152,7 @@ pub fn show(
                 ffmpeg_status,
                 &mut ev,
                 status.remote_pair_code.as_deref(),
+                status.project_cache_size,
             ),
             SettingsTab::Audio => show_audio(ui, settings),
             SettingsTab::Autosave => show_autosave(ui, settings, &mut status.autosave_applied),
@@ -796,6 +800,7 @@ fn show_paths(
     status: &mut FfmpegStatus,
     ev: &mut SettingsEvents,
     remote_pair_code: Option<&str>,
+    cache_size: Option<u64>,
 ) {
     ui.label(egui::RichText::new(tr("set-paths-models")).strong());
     ui.horizontal(|ui| {
@@ -831,6 +836,29 @@ fn show_paths(
             ui.label(tr("set-models-download-started"));
         }
     });
+
+    ui.add_space(space::XL);
+    ui.separator();
+    ui.label(egui::RichText::new(tr("set-cache-title")).strong());
+    ui.horizontal(|ui| {
+        ui.label(tr("set-cache-size"));
+        let size_txt = cache_size
+            .map(caprust_core::cache::format_size)
+            .unwrap_or_else(|| "—".to_string());
+        ui.label(egui::RichText::new(size_txt).strong());
+    });
+    let mut autoclean = settings.auto_clean_cache;
+    if ui
+        .checkbox(&mut autoclean, tr("set-cache-autoclean"))
+        .changed()
+    {
+        settings.auto_clean_cache = autoclean;
+    }
+    ui.label(
+        egui::RichText::new(tr("set-cache-hint"))
+            .small()
+            .color(egui::Color32::from_gray(150)),
+    );
 
     ui.add_space(space::XL);
     ui.separator();

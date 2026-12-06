@@ -189,6 +189,11 @@ pub struct AppSettings {
     /// prompts to restore the unsaved session.
     #[serde(default = "default_true")]
     pub autosave_recovery: bool,
+    /// When true (default), cache files for clips and media items that
+    /// are no longer in the project are removed automatically when the
+    /// project loads. See `cache::clean_stale_cache`.
+    #[serde(default = "default_true")]
+    pub auto_clean_cache: bool,
     /// Whether the first-run welcome dialog has been shown.
     ///
     /// A fresh install has this false, and the dialog appears once on
@@ -398,6 +403,7 @@ impl Default for AppSettings {
             remote_control_token: None,
             remote_control_lan: false,
             autosave_recovery: true,
+            auto_clean_cache: true,
             welcome_seen: false,
             tour_completed: false,
             modern_left_split: None,

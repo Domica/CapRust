@@ -1284,3 +1284,9 @@ props-face-restore-backend-auto = Auto (GPU se disponibile, altrimenti CPU)
 set-ai-backend-external-cuda = NVIDIA CUDA (plugin esterno)
 set-ai-backend-external-directml = AMD DirectML (plugin esterno)
 set-ai-backend-external-hint = I plugin esterni vengono scaricati separatamente da GitHub Releases. Installarli prima in Impostazioni -> GPU.
+
+set-cache-title = Cache del progetto
+set-cache-size = Dimensione su disco
+set-cache-autoclean = Rimuovi automaticamente i file di cache di clip e media non più nel progetto (all'apertura)
+set-cache-hint = La cache contiene miniature, forme d'onda e risultati IA (maschere, video inpaint/ripristinato). Eliminarla è sicuro - tutto viene rigenerato. Per svuotarla: File -> Svuota cache progetto.
+toast-cache-cleaned = File di cache obsoleti rimossi

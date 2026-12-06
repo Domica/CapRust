@@ -158,6 +158,98 @@ fn count_files(dir: &Path) -> usize {
         .sum()
 }
 
+/// Recursive size in bytes of everything under `<project>/cache`.
+/// Metadata-only walk; missing dir counts as 0.
+pub fn cache_size_bytes(project_path: &Path) -> u64 {
+    fn dir_size(dir: &Path) -> u64 {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .filter_map(|e| e.ok())
+            .map(|e| {
+                let p = e.path();
+                if p.is_dir() {
+                    dir_size(&p)
+                } else {
+                    p.metadata().map(|m| m.len()).unwrap_or(0)
+                }
+            })
+            .sum()
+    }
+    dir_size(&project_path.join("cache"))
+}
+
+/// Human-readable byte size ("512 B", "1.2 MB", "3.4 GB").
+pub fn format_size(bytes: u64) -> String {
+    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+    let mut v = bytes as f64;
+    let mut i = 0;
+    while v >= 1024.0 && i < UNITS.len() - 1 {
+        v /= 1024.0;
+        i += 1;
+    }
+    if i == 0 {
+        format!("{} {}", bytes, UNITS[i])
+    } else {
+        format!("{v:.1} {}", UNITS[i])
+    }
+}
+
+/// Cache subdirs whose files are keyed by clip id.
+const CLIP_CACHE_SUBDIRS: [&str; 5] = ["masks", "anon", "stab", "inpaint", "gfpgan"];
+/// Cache subdirs whose files are keyed by media id.
+const MEDIA_CACHE_SUBDIRS: [&str; 2] = ["thumbnails", "waveforms"];
+
+/// Remove cache files whose key id is no longer referenced by the
+/// project (clip deleted, media item removed). Only regular files
+/// named `<uuid>.*` inside the known cache subdirs are considered;
+/// anything else is left untouched. Returns the number of files
+/// removed. Best-effort: unreadable dirs count as 0, individual
+/// removal failures are logged and skipped.
+pub fn clean_stale_cache(
+    project_path: &Path,
+    clip_ids: &std::collections::HashSet<uuid::Uuid>,
+    media_ids: &std::collections::HashSet<uuid::Uuid>,
+) -> Result<usize> {
+    let mut removed = 0;
+    for sub in CLIP_CACHE_SUBDIRS {
+        removed += clean_stale_subdir(&project_path.join("cache").join(sub), clip_ids)?;
+    }
+    for sub in MEDIA_CACHE_SUBDIRS {
+        removed += clean_stale_subdir(&project_path.join("cache").join(sub), media_ids)?;
+    }
+    Ok(removed)
+}
+
+fn clean_stale_subdir(dir: &Path, keep: &std::collections::HashSet<uuid::Uuid>) -> Result<usize> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(0);
+    };
+    let mut removed = 0;
+    for e in entries.filter_map(|e| e.ok()) {
+        let p = e.path();
+        if !p.is_file() {
+            continue;
+        }
+        // Only touch files named after a uuid — anything else in the
+        // cache dir is not ours to judge.
+        let Some(stem) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Ok(id) = uuid::Uuid::parse_str(stem) else {
+            continue;
+        };
+        if !keep.contains(&id) {
+            match std::fs::remove_file(&p) {
+                Ok(()) => removed += 1,
+                Err(e) => tracing::warn!("cache auto-clean: cannot remove {}: {e}", p.display()),
+            }
+        }
+    }
+    Ok(removed)
+}
+
 // ---------------------------------------------------------------------------
 // Narration cache (global, in models_dir)
 // ---------------------------------------------------------------------------
@@ -227,5 +319,77 @@ mod tests {
         assert!(s.ends_with(".trf"), "path should end in .trf: {s}");
         assert!(s.contains(&id.to_string()));
         assert!(!stab_exists(std::path::Path::new("/proj"), id));
+    }
+
+    /// Unique temp project dir per test; removed at the end.
+    fn temp_project() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("caprust-cache-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn cache_size_sums_files_recursively() {
+        let proj = temp_project();
+        let masks = proj.join("cache").join("masks");
+        let thumbs = proj.join("cache").join("thumbnails");
+        std::fs::create_dir_all(&masks).unwrap();
+        std::fs::create_dir_all(&thumbs).unwrap();
+        std::fs::write(masks.join("a.mkv"), vec![0u8; 100]).unwrap();
+        std::fs::write(thumbs.join("b.jpg"), vec![0u8; 28]).unwrap();
+        assert_eq!(cache_size_bytes(&proj), 128);
+        assert_eq!(cache_size_bytes(&proj.join("nonexistent")), 0);
+        std::fs::remove_dir_all(&proj).unwrap();
+    }
+
+    #[test]
+    fn format_size_picks_unit() {
+        assert_eq!(format_size(512), "512 B");
+        assert_eq!(format_size(2048), "2.0 KB");
+        assert_eq!(format_size(5 * 1024 * 1024), "5.0 MB");
+        assert_eq!(format_size(3u64 * 1024 * 1024 * 1024), "3.0 GB");
+    }
+
+    #[test]
+    fn clean_stale_removes_only_unreferenced_uuid_files() {
+        let proj = temp_project();
+        let keep_clip = uuid::Uuid::new_v4();
+        let gone_clip = uuid::Uuid::new_v4();
+        let keep_media = uuid::Uuid::new_v4();
+        let gone_media = uuid::Uuid::new_v4();
+
+        let masks = proj.join("cache").join("masks");
+        let thumbs = proj.join("cache").join("thumbnails");
+        let stab = proj.join("cache").join("stab");
+        std::fs::create_dir_all(&masks).unwrap();
+        std::fs::create_dir_all(&thumbs).unwrap();
+        std::fs::create_dir_all(&stab).unwrap();
+        std::fs::write(masks.join(format!("{keep_clip}.mkv")), b"x").unwrap();
+        std::fs::write(masks.join(format!("{gone_clip}.mkv")), b"x").unwrap();
+        std::fs::write(thumbs.join(format!("{keep_media}.jpg")), b"x").unwrap();
+        std::fs::write(thumbs.join(format!("{gone_media}.jpg")), b"x").unwrap();
+        // Non-uuid file must survive.
+        std::fs::write(stab.join("notes.txt"), b"x").unwrap();
+        std::fs::write(stab.join(format!("{gone_clip}.trf")), b"x").unwrap();
+
+        let clip_ids = [keep_clip].into_iter().collect();
+        let media_ids = [keep_media].into_iter().collect();
+        let removed = clean_stale_cache(&proj, &clip_ids, &media_ids).unwrap();
+        assert_eq!(removed, 3);
+
+        assert!(masks.join(format!("{keep_clip}.mkv")).is_file());
+        assert!(!masks.join(format!("{gone_clip}.mkv")).exists());
+        assert!(thumbs.join(format!("{keep_media}.jpg")).is_file());
+        assert!(!thumbs.join(format!("{gone_media}.jpg")).exists());
+        assert!(
+            stab.join("notes.txt").is_file(),
+            "non-uuid file must survive"
+        );
+        assert!(!stab.join(format!("{gone_clip}.trf")).exists());
+
+        // Second run is a no-op.
+        let removed = clean_stale_cache(&proj, &clip_ids, &media_ids).unwrap();
+        assert_eq!(removed, 0);
+        std::fs::remove_dir_all(&proj).unwrap();
     }
 }

@@ -276,6 +276,11 @@ pub struct CapRustApp {
     pub playhead_ms: u64,
     pub timeline_zoom: f32,
     pub settings_tab: crate::panels::settings_dialog::SettingsTab,
+    /// Memoized project cache size: (project_path, bytes, measured_at).
+    /// Recomputed at most every 5 s so the File-menu label and the
+    /// Settings > Paths cache section stay fresh without walking the
+    /// cache dir every frame.
+    pub cache_size_memo: Option<(String, u64, std::time::Instant)>,
     /// GPU backend auto-detected at startup (CUDA / DirectML / CPU).
     /// `None` until the first update tick runs detection so app startup
     /// isn't blocked by ort initialization.
@@ -1662,6 +1667,7 @@ impl CapRustApp {
             playhead_ms: 0,
             timeline_zoom: 1.0,
             settings_tab: Default::default(),
+            cache_size_memo: None,
             detected_gpu_backend: Some(
                 caprust_media_io::inference_backend::BackendType::auto_detect(),
             ),
@@ -2330,6 +2336,21 @@ impl CapRustApp {
         }
     }
 
+    /// Project cache size in bytes, memoized for 5 s per project path.
+    /// `None` when no project is open.
+    fn project_cache_size(&mut self) -> Option<u64> {
+        const TTL: std::time::Duration = std::time::Duration::from_secs(5);
+        let path = self.project.project_path.clone()?;
+        if let Some((p, size, at)) = &self.cache_size_memo {
+            if *p == path && at.elapsed() < TTL {
+                return Some(*size);
+            }
+        }
+        let size = caprust_core::cache::cache_size_bytes(std::path::Path::new(&path));
+        self.cache_size_memo = Some((path, size, std::time::Instant::now()));
+        Some(size)
+    }
+
     fn load_project_from(&mut self, path: &str) {
         match caprust_core::project_io::load_project(std::path::Path::new(path)) {
             Ok(state) => {
@@ -2406,6 +2427,31 @@ impl CapRustApp {
                 // (different machine) or for media imported before the
                 // waveform pipeline existed. Enqueue what is missing.
                 self.backfill_waveforms();
+                // Auto-clean cache files whose clip/media id is no longer
+                // in the project (deleted clips, removed media). Runs last
+                // so relink/probe backfills above already settled the ids.
+                if self.settings.auto_clean_cache {
+                    if let Some(proj_path) = self.project.project_path.clone() {
+                        let clip_ids: std::collections::HashSet<uuid::Uuid> =
+                            self.project.clips().iter().map(|c| c.id).collect();
+                        let media_ids: std::collections::HashSet<uuid::Uuid> =
+                            self.project.media().items.iter().map(|m| m.id).collect();
+                        match caprust_core::cache::clean_stale_cache(
+                            std::path::Path::new(&proj_path),
+                            &clip_ids,
+                            &media_ids,
+                        ) {
+                            Ok(n) if n > 0 => {
+                                tracing::info!("auto-cleaned {n} stale cache files");
+                                self.toast(format!("{} ({n})", tr("toast-cache-cleaned")));
+                            }
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!("cache auto-clean failed: {e}"),
+                        }
+                    }
+                }
+                // Size display may have changed after the clean.
+                self.cache_size_memo = None;
             }
             Err(e) => {
                 tracing::error!("Load failed: {e}");
@@ -3321,7 +3367,16 @@ impl CapRustApp {
                         ui.close_menu();
                     }
                     ui.separator();
-                    if ui.button(tr("menu-file-clear-cache")).clicked() {
+                    let cache_size_txt = self
+                        .project_cache_size()
+                        .map(caprust_core::cache::format_size)
+                        .unwrap_or_default();
+                    let clear_cache_label = if cache_size_txt.is_empty() {
+                        tr("menu-file-clear-cache").to_string()
+                    } else {
+                        format!("{} ({cache_size_txt})", tr("menu-file-clear-cache"))
+                    };
+                    if ui.button(clear_cache_label).clicked() {
                         if let Some(path) = self.project.project_path.clone() {
                             let _ = caprust_core::cache::clear_cache(std::path::Path::new(&path));
                             // Textures in memory must be dropped too.
@@ -3334,6 +3389,8 @@ impl CapRustApp {
                             self.regen_missing_thumbnails();
                             self.backfill_waveforms();
                             self.backfill_missing_probes();
+                            // Cache dir is gone now; refresh the size label.
+                            self.cache_size_memo = None;
                         }
                         ui.close_menu();
                     }
@@ -15818,6 +15875,8 @@ impl CapRustApp {
                 // Publish auto-detected GPU backend so the settings panel
                 // can show detected hardware info.
                 self.settings_status.detected_gpu_backend = self.detected_gpu_backend;
+                // Same for the project cache size shown in Paths.
+                self.settings_status.project_cache_size = self.project_cache_size();
                 let ev = crate::panels::settings_dialog::show(
                     ui,
                     &mut self.theme,
