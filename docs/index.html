@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CapRust v0.9.37 — Desktop sidebar scroll fixed per zone, version bump</title>
+  <title>CapRust v0.9.38 — Project cache size + stale auto-clean, version bump</title>
   <meta name="description" content="A native Windows video editor for short-form creators. Built in Rust. AI captions, auto-reframe, background removal. Free and open source.">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
 
 <header class="hero">
   <div class="container">
-    <div class="badge">v0.9.37 — Desktop sidebar scroll fixed per zone (unique scroll id per zone), version bump
+    <div class="badge">v0.9.38 — Project cache size in UI + stale cache auto-clean on load, version bump
     <h1>Video editing.<br>Without the drag.</h1>
     <p class="tagline">
       A native Windows video editor for short-form creators.
@@ -265,9 +265,9 @@
 <section id="download" class="download">
   <div class="container">
     <h2>Download CapRust</h2>
-    <p>v0.9.37 completes the desktop sidebar scroll fix: the redundant outer ScrollArea is gone (no more double scrollbar) and every sidebar zone now has its own scroll id, so the top and bottom zones scroll independently. A regression test proves the per-zone scroll ids in egui's test context.</p>
+    <p>v0.9.38 adds project cache management: the cache size is shown in the File menu and in Settings → Paths, and cache files for clips/media no longer in the project are removed automatically on load (toggleable). v0.9.37 fixed the desktop sidebar scroll — no more double scrollbar, and each zone scrolls independently with its own scroll id.</p>
     <a href="https://github.com/Domica/CapRust/releases/latest" class="btn btn-primary btn-lg">
-      ↓&nbsp; Download v0.9.37 for Windows
+      ↓&nbsp; Download v0.9.38 for Windows
     </a>
     <p class="verify">
       SHA-256 for each release is on the

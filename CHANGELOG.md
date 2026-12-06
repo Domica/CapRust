@@ -4,6 +4,16 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.9.38] - 2026-12-06
+
+### Added
+- **Project cache size display.** The File → "Clear Project Cache" menu item now shows the current cache size (e.g. `Clear Project Cache (1.2 GB)`), and Settings → Paths has a new "Project cache" section with the size on disk. Size is memoized for 5 s (`cache_size_bytes()` in `crates/core/src/cache.rs`) so the UI never walks the cache dir every frame.
+- **Stale cache auto-clean.** On project load, cache files whose clip/media id is no longer in the project are removed (`clean_stale_cache()` — only `<uuid>.*` files in the known cache subdirs: masks/anon/stab/inpaint/gfpgan keyed by clip id, thumbnails/waveforms keyed by media id). Toggleable via the new `auto_clean_cache` setting (default on); a toast reports how many files were removed.
+
+### Changed
+- Version bumped to 0.9.38 across the Rust workspace, Android `versionName`/`versionCode`, README, docs, and CHANGELOG.
+- i18n: `set-cache-*` / `toast-cache-cleaned` keys added to all 5 locales (en/hr/de/es/it); the locale key-parity test passes.
+
 ## [0.9.37] - 2026-11-30
 
 ### Fixed
