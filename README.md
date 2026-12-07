@@ -145,8 +145,6 @@ own.
 | | Issue | What it is |
 |---|---|---|
 | 👁 | [#81](https://github.com/Domica/CapRust/issues/81) | Google Photos: watch a local folder for new imports |
-| 🧽 | [#94](https://github.com/Domica/CapRust/issues/94) | Object removal / video inpainting (MVP: MobileSAM + ffmpeg) |
-| 🧽 | [#95](https://github.com/Domica/CapRust/issues/95) | Object removal Phase 2: ONNX inference (MobileSAM + LaMa) |
 | 🔏 | [#39](https://github.com/Domica/CapRust/issues/39) | AI Enhance (Real-ESRGAN): needs a runtime that can run it |
 | 🔐 | [#78](https://github.com/Domica/CapRust/issues/78) | Code signing, so SmartScreen stops saying "unknown publisher" |
 
