@@ -33,6 +33,9 @@ pub struct UpdateInfo {
     /// Direct download URL for the installer.
     #[serde(default)]
     pub download_url: String,
+    /// Which build variant `download_url` matches ("standard"/"cuda"/"directml").
+    #[serde(default)]
+    pub download_variant: String,
     /// ISO 8601 publish timestamp as reported by GitHub (informational).
     pub published_at: String,
 }
@@ -62,6 +65,68 @@ pub const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 
 /// Default snooze duration for "Remind me later".
 pub const SNOOZE_DURATION_SECS: u64 = 7 * 24 * 60 * 60;
+
+/// Which Windows build variant is running.
+///
+/// The release pipeline ships three variants. The installer asset and the
+/// portable zip both carry a suffix (`-cuda`, `-directml`, none for
+/// standard), and the installed EXE keeps the same suffix in its file name
+/// (`caprust-app-cuda.exe`). The update checker uses this to download the
+/// setup EXE matching the installed variant instead of always the plain one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildVariant {
+    Standard,
+    Cuda,
+    DirectMl,
+}
+
+impl BuildVariant {
+    /// Detect from an EXE file name such as "caprust-app-cuda.exe".
+    pub fn from_exe_name(name: &str) -> Self {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("cuda") {
+            Self::Cuda
+        } else if lower.contains("directml") {
+            Self::DirectMl
+        } else {
+            Self::Standard
+        }
+    }
+
+    /// Variant of the currently running binary. Falls back to Standard when
+    /// the EXE path cannot be read — the plain setup is the safe default.
+    pub fn detect() -> Self {
+        std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .map(|n| Self::from_exe_name(&n))
+            .unwrap_or(Self::Standard)
+    }
+
+    /// Suffix used in release asset names; empty for the standard build.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Standard => "",
+            Self::Cuda => "-cuda",
+            Self::DirectMl => "-directml",
+        }
+    }
+
+    /// Installer asset name for a version, e.g.
+    /// "CapRust-0.9.38-win64-setup-cuda.exe".
+    pub fn setup_asset_name(self, version: &str) -> String {
+        format!("CapRust-{version}-win64-setup{}.exe", self.suffix())
+    }
+
+    /// Lower-case name used in logs and `UpdateInfo::download_variant`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Cuda => "cuda",
+            Self::DirectMl => "directml",
+        }
+    }
+}
 
 /// Where the cache lives. Uses %APPDATA%/CapRust on Windows,
 /// ~/.caprust on Unix-like.
@@ -173,7 +238,10 @@ pub fn should_notify(info: &UpdateInfo) -> bool {
 /// Returns `(tag_name, html_url, published_at)`. Prerelease entries
 /// are accepted -- CapRust ships every release as a prerelease
 /// until 1.0.
-fn pick_latest_release(body: &str) -> Result<(String, String, String, String)> {
+fn pick_latest_release(
+    body: &str,
+    variant: BuildVariant,
+) -> Result<(String, String, String, String)> {
     let parsed: serde_json::Value =
         serde_json::from_str(body).context("parse GitHub releases JSON")?;
     let releases = parsed
@@ -201,27 +269,62 @@ fn pick_latest_release(body: &str) -> Result<(String, String, String, String)> {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let version = tag.trim_start_matches('v');
     let download_url = release
         .get("assets")
         .and_then(|v| v.as_array())
-        .map(|assets| {
-            assets
-                .iter()
-                .filter_map(|a| {
-                    let name = a.get("name").and_then(|v| v.as_str())?;
-                    if name.ends_with("-win64-setup.exe") {
-                        a.get("browser_download_url")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string())
-                    } else {
-                        None
-                    }
-                })
-                .next()
-                .unwrap_or_default()
-        })
+        .and_then(|assets| pick_setup_asset(assets, version, variant))
         .unwrap_or_default();
     Ok((tag, html_url, published_at, download_url))
+}
+
+/// Pick the setup EXE download URL from a release's asset list.
+///
+/// Preference order:
+///  1. the exact asset for `variant` — `CapRust-<v>-win64-setup<variant>.exe`
+///  2. the plain asset — releases from before the GPU variants existed have
+///     only this one, and a standard update still beats none
+///  3. any other `*-win64-setup*.exe` asset
+fn pick_setup_asset(
+    assets: &[serde_json::Value],
+    version: &str,
+    variant: BuildVariant,
+) -> Option<String> {
+    let exact = variant.setup_asset_name(version);
+    let plain = BuildVariant::Standard.setup_asset_name(version);
+    let is_setup = |name: &str| name.ends_with(".exe") && name.contains("-win64-setup");
+    let url_of = |a: &serde_json::Value| {
+        a.get("browser_download_url")
+            .and_then(|v| v.as_str())
+            .map(str::to_string)
+    };
+    let mut plain_url = None;
+    for a in assets {
+        let Some(name) = a.get("name").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !is_setup(name) {
+            continue;
+        }
+        let Some(url) = url_of(a) else { continue };
+        if name == exact {
+            return Some(url);
+        }
+        if name == plain {
+            plain_url = Some(url);
+        }
+    }
+    if let Some(url) = plain_url {
+        return Some(url);
+    }
+    assets.iter().find_map(|a| {
+        let name = a.get("name").and_then(|v| v.as_str())?;
+        if is_setup(name) {
+            url_of(a)
+        } else {
+            None
+        }
+    })
 }
 
 /// Check GitHub Releases for the latest version.
@@ -232,6 +335,17 @@ fn pick_latest_release(body: &str) -> Result<(String, String, String, String)> {
 /// Returns Err on network / parse failures — the UI is expected to
 /// log and ignore.
 pub fn check(current_version: &str, enabled: bool) -> Result<Option<UpdateInfo>> {
+    check_with_variant(current_version, enabled, BuildVariant::detect())
+}
+
+/// Same as [`check`], but with an explicit build variant. Split out so the
+/// variant-dependent asset picking can be exercised in tests without
+/// depending on the running EXE's file name.
+pub fn check_with_variant(
+    current_version: &str,
+    enabled: bool,
+    variant: BuildVariant,
+) -> Result<Option<UpdateInfo>> {
     if !enabled {
         return Ok(None);
     }
@@ -266,7 +380,15 @@ pub fn check(current_version: &str, enabled: bool) -> Result<Option<UpdateInfo>>
     let body = resp
         .into_string()
         .context("read GitHub releases response")?;
-    let (tag, html_url, published_at, download_url) = pick_latest_release(&body)?;
+    let (tag, html_url, published_at, download_url) = pick_latest_release(&body, variant)?;
+    if !download_url.is_empty() {
+        tracing::debug!(
+            "update_checker: picked {} asset for variant {} ({})",
+            download_url,
+            variant.name(),
+            tag
+        );
+    }
 
     // Tags are typically prefixed with 'v'. Strip it if present.
     let latest = tag.trim_start_matches('v').to_string();
@@ -291,6 +413,7 @@ pub fn check(current_version: &str, enabled: bool) -> Result<Option<UpdateInfo>>
                     current_version: current_version.to_string(),
                     release_url: html_url.to_string(),
                     download_url: download_url.to_string(),
+                    download_variant: variant.name().to_string(),
                     published_at,
                 }))
             } else {
@@ -408,7 +531,7 @@ mod tests {
             {"draft": false, "prerelease": true, "tag_name": "v0.9.0", "published_at": "2026-10-05T08:00:00Z", "html_url": "https://github.com/Domica/CapRust/releases/tag/v0.9.0"},
             {"draft": false, "tag_name": "v0.8.4", "html_url": "https://github.com/Domica/CapRust/releases/tag/v0.8.4"}
         ]"#;
-        let (tag, url, published, _) = pick_latest_release(body).unwrap();
+        let (tag, url, published, _) = pick_latest_release(body, BuildVariant::Standard).unwrap();
         assert_eq!(tag, "v0.9.0");
         assert_eq!(url, "https://github.com/Domica/CapRust/releases/tag/v0.9.0");
         assert_eq!(published, "2026-10-05T08:00:00Z");
@@ -417,24 +540,24 @@ mod tests {
     #[test]
     fn reject_non_array_response() {
         let body = r#"{"message":"Not Found"}"#;
-        assert!(pick_latest_release(body).is_err());
+        assert!(pick_latest_release(body, BuildVariant::Standard).is_err());
     }
 
     #[test]
     fn reject_empty_release_list() {
-        assert!(pick_latest_release("[]").is_err());
+        assert!(pick_latest_release("[]", BuildVariant::Standard).is_err());
     }
 
     #[test]
     fn reject_all_drafts() {
         let body = r#"[{"draft": true, "tag_name": "v1", "html_url": "https://github.com/Domica/CapRust/releases/tag/v1"}]"#;
-        assert!(pick_latest_release(body).is_err());
+        assert!(pick_latest_release(body, BuildVariant::Standard).is_err());
     }
 
     #[test]
     fn reject_foreign_release_url() {
         let body = r#"[{"draft": false, "tag_name": "v1", "html_url": "https://evil.example/x"}]"#;
-        assert!(pick_latest_release(body).is_err());
+        assert!(pick_latest_release(body, BuildVariant::Standard).is_err());
     }
 
     #[test]
@@ -471,5 +594,124 @@ mod tests {
         let back: CacheEntry = serde_json::from_str(&json).unwrap();
         assert_eq!(back.snooze_until, Some(1000));
         assert_eq!(back.skipped_version.as_deref(), Some("0.2.0"));
+    }
+
+    #[test]
+    fn variant_detects_from_exe_name() {
+        assert_eq!(
+            BuildVariant::from_exe_name("caprust-app.exe"),
+            BuildVariant::Standard
+        );
+        assert_eq!(
+            BuildVariant::from_exe_name("caprust-app-cuda.exe"),
+            BuildVariant::Cuda
+        );
+        assert_eq!(
+            BuildVariant::from_exe_name("caprust-app-directml.exe"),
+            BuildVariant::DirectMl
+        );
+        // Case-insensitive, and only the file name matters.
+        assert_eq!(
+            BuildVariant::from_exe_name("CapRust-App-CUDA.exe"),
+            BuildVariant::Cuda
+        );
+        assert_eq!(
+            BuildVariant::from_exe_name("C:\\tools\\DIRECTML\\caprust-app.exe"),
+            BuildVariant::DirectMl
+        );
+    }
+
+    #[test]
+    fn setup_asset_names_carry_the_variant_suffix() {
+        assert_eq!(
+            BuildVariant::Standard.setup_asset_name("0.9.38"),
+            "CapRust-0.9.38-win64-setup.exe"
+        );
+        assert_eq!(
+            BuildVariant::Cuda.setup_asset_name("0.9.38"),
+            "CapRust-0.9.38-win64-setup-cuda.exe"
+        );
+        assert_eq!(
+            BuildVariant::DirectMl.setup_asset_name("0.9.38"),
+            "CapRust-0.9.38-win64-setup-directml.exe"
+        );
+    }
+
+    fn assets_json(names: &[&str]) -> Vec<serde_json::Value> {
+        names
+            .iter()
+            .map(|n| {
+                serde_json::json!({
+                    "name": n,
+                    "browser_download_url": format!(
+                        "https://github.com/Domica/CapRust/releases/download/v0.9.39/{n}"
+                    ),
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn setup_pick_prefers_the_matching_variant_asset() {
+        let assets = assets_json(&[
+            "CapRust-0.9.39-win64-setup.exe",
+            "CapRust-0.9.39-win64-setup-cuda.exe",
+            "CapRust-0.9.39-win64-setup-directml.exe",
+            "caprust-0.9.39-windows.zip",
+            "caprust-0.9.39-windows-cuda.zip",
+        ]);
+        let url = pick_setup_asset(&assets, "0.9.39", BuildVariant::Cuda).unwrap();
+        assert!(
+            url.ends_with("CapRust-0.9.39-win64-setup-cuda.exe"),
+            "{url}"
+        );
+        let url = pick_setup_asset(&assets, "0.9.39", BuildVariant::DirectMl).unwrap();
+        assert!(
+            url.ends_with("CapRust-0.9.39-win64-setup-directml.exe"),
+            "{url}"
+        );
+        let url = pick_setup_asset(&assets, "0.9.39", BuildVariant::Standard).unwrap();
+        assert!(url.ends_with("CapRust-0.9.39-win64-setup.exe"), "{url}");
+    }
+
+    #[test]
+    fn setup_pick_falls_back_to_plain_when_variant_asset_is_missing() {
+        // Releases from before the GPU variants existed ship only the plain
+        // setup EXE; a cuda user must still get an update, not an empty URL.
+        let assets = assets_json(&[
+            "CapRust-0.9.39-win64-setup.exe",
+            "caprust-0.9.39-windows.zip",
+        ]);
+        let url = pick_setup_asset(&assets, "0.9.39", BuildVariant::Cuda).unwrap();
+        assert!(url.ends_with("CapRust-0.9.39-win64-setup.exe"), "{url}");
+    }
+
+    #[test]
+    fn setup_pick_ignores_non_setup_assets() {
+        let assets = assets_json(&[
+            "caprust-0.9.39-windows-cuda.zip",
+            "CapRust-0.9.39.deb",
+            "CapRust-0.9.39.apk",
+        ]);
+        assert!(pick_setup_asset(&assets, "0.9.39", BuildVariant::Cuda).is_none());
+    }
+
+    #[test]
+    fn pick_latest_release_returns_the_variant_setup_url() {
+        let body = r#"[{
+            "draft": false, "tag_name": "v0.9.39", "published_at": "2026-12-07T08:00:00Z",
+            "html_url": "https://github.com/Domica/CapRust/releases/tag/v0.9.39",
+            "assets": [
+                {"name": "CapRust-0.9.39-win64-setup.exe",          "browser_download_url": "https://x/setup.exe"},
+                {"name": "CapRust-0.9.39-win64-setup-cuda.exe",     "browser_download_url": "https://x/setup-cuda.exe"},
+                {"name": "CapRust-0.9.39-win64-setup-directml.exe", "browser_download_url": "https://x/setup-directml.exe"}
+            ]
+        }]"#;
+        let (_, _, _, url) = pick_latest_release(body, BuildVariant::Cuda).unwrap();
+        assert_eq!(url, "https://x/setup-cuda.exe");
+        let (_, _, _, url) = pick_latest_release(body, BuildVariant::DirectMl).unwrap();
+        assert_eq!(url, "https://x/setup-directml.exe");
+        let (_, _, _, url) = pick_latest_release(body, BuildVariant::Standard).unwrap();
+        assert_eq!(url, "https://x/setup.exe");
     }
 }
