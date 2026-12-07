@@ -33,7 +33,7 @@ use std::io::{BufReader, Write};
 
 use crate::transport::{read_limited_line, MAX_REQUEST_LINE_BYTES};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -42,25 +42,31 @@ use std::time::Duration;
 /// long a dead connection holds the single-client slot.
 const POLL: Duration = Duration::from_millis(200);
 
+/// Bit 63 of `BridgeStatus::state` is "a client is connected"; the low 63
+/// bits are the generation (which connection is current).
+const CONNECTED_BIT: u64 = 1 << 63;
+const GEN_MASK: u64 = !CONNECTED_BIT;
+
 /// What the UI shows next to the toggle.
 #[derive(Debug, Default)]
 pub struct BridgeStatus {
-    connected: AtomicBool,
+    /// Connected flag and generation packed into ONE atomic. With two
+    /// separate atomics there was a window where an evicted connection
+    /// loaded the old generation, the acceptor bumped it and set
+    /// `connected = true`, and the evicted connection then stored
+    /// `connected = false` -- the settings panel reported no client while
+    /// one was attached and being served (caught by CI).
+    state: AtomicU64,
     port: AtomicU64,
     requests: AtomicU64,
-    /// Which connection is current. A connection that is being torn
-    /// down must not clear `connected` on its way out, or it would
-    /// report the client that replaced it as gone.
-    generation: AtomicUsize,
 }
 
 impl BridgeStatus {
     fn new(port: u16) -> Self {
         Self {
-            connected: AtomicBool::new(false),
+            state: AtomicU64::new(0),
             port: AtomicU64::from(port as u64),
             requests: AtomicU64::new(0),
-            generation: AtomicUsize::new(0),
         }
     }
 
@@ -69,11 +75,56 @@ impl BridgeStatus {
     }
 
     pub fn connected(&self) -> bool {
-        self.connected.load(Ordering::Relaxed)
+        self.state.load(Ordering::Acquire) & CONNECTED_BIT != 0
     }
 
     pub fn requests(&self) -> u64 {
         self.requests.load(Ordering::Relaxed)
+    }
+
+    fn generation(&self) -> u64 {
+        self.state.load(Ordering::Acquire) & GEN_MASK
+    }
+
+    /// A new client arrived: bump the generation and mark connected in a
+    /// single atomic step, so no reader can slip a `connected = false`
+    /// in between. Returns the new generation.
+    fn client_connected(&self) -> u64 {
+        let mut s = self.state.load(Ordering::Acquire);
+        loop {
+            let gen = (s & GEN_MASK).wrapping_add(1);
+            match self.state.compare_exchange_weak(
+                s,
+                CONNECTED_BIT | gen,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return gen,
+                Err(actual) => s = actual,
+            }
+        }
+    }
+
+    /// A connection's reader hit EOF: clear `connected`, but only if this
+    /// connection is still the current generation -- an evicted connection
+    /// must not report the client that replaced it as gone. The check and
+    /// the clear are one CAS, so a concurrent accept cannot be clobbered.
+    fn client_disconnected(&self, generation: u64) {
+        let mut s = self.state.load(Ordering::Acquire);
+        loop {
+            if s & GEN_MASK != generation {
+                return;
+            }
+            match self.state.compare_exchange_weak(
+                s,
+                s & !CONNECTED_BIT,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => return,
+                Err(actual) => s = actual,
+            }
+        }
     }
 }
 
@@ -87,7 +138,7 @@ impl BridgeStatus {
 /// LAN toggle does, so the feature would break itself every time the
 /// user changed a setting.
 /// Type alias for the active client's reply channel slot.
-type ReplySlot = Arc<Mutex<Option<(usize, Sender<String>)>>>;
+type ReplySlot = Arc<Mutex<Option<(u64, Sender<String>)>>>;
 
 pub struct RemoteBridge {
     incoming: Receiver<String>,
@@ -258,15 +309,13 @@ fn acceptor(
 
         let (outgoing_tx, outgoing_rx) = mpsc::channel::<String>();
 
-        let generation = status.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        status.generation.store(generation, Ordering::Relaxed);
-        // Set before the writer thread starts. `write_loop` treats
-        // `connected == false` as "the peer is gone" and exits, tearing
-        // the socket down -- so forgetting this line makes every
-        // connection die the moment it is accepted. It was lost in the
-        // move to per-connection threads, and the symptom was a phone
+        // One atomic step: bump the generation AND mark connected.
+        // `write_loop` treats `connected == false` as "the peer is gone"
+        // and exits, tearing the socket down -- so forgetting this makes
+        // every connection die the moment it is accepted. It was lost in
+        // the move to per-connection threads, and the symptom was a phone
         // that could connect, then got a broken pipe on its first write.
-        status.connected.store(true, Ordering::Relaxed);
+        let generation = status.client_connected();
         tracing::info!("mcp: remote client connected from {addr} (gen {generation})");
 
         if let Ok(mut slot) = outgoing_slot.lock() {
@@ -338,7 +387,7 @@ fn read_loop(
     read_half: TcpStream,
     incoming: Sender<String>,
     status: Arc<BridgeStatus>,
-    generation: usize,
+    generation: u64,
 ) {
     let mut reader = BufReader::new(read_half);
     loop {
@@ -359,19 +408,20 @@ fn read_loop(
     // Only the current connection may report the client as gone. An
     // evicted connection clears the flag on its way out, which would
     // otherwise mark the client that replaced it as disconnected.
-    if status.generation.load(Ordering::Relaxed) == generation {
-        status.connected.store(false, Ordering::Relaxed);
-    }
+    // `client_disconnected` does the check and the clear as one CAS, so
+    // a newcomer accepted in between cannot have its `connected = true`
+    // clobbered by this late store.
+    status.client_disconnected(generation);
 }
 
 fn write_loop(
     write_half: &mut TcpStream,
     outgoing: Receiver<String>,
     status: &BridgeStatus,
-    generation: usize,
+    generation: u64,
 ) {
     loop {
-        if status.generation.load(Ordering::Relaxed) != generation {
+        if status.generation() != generation {
             break;
         }
         let next = outgoing.recv_timeout(POLL);
@@ -380,7 +430,7 @@ fn write_loop(
                 // Replaced between the recv and the write. Writing is
                 // harmless -- the socket is closed, so it errors -- but
                 // there is nothing to recover and no one to tell.
-                if status.generation.load(Ordering::Relaxed) != generation {
+                if status.generation() != generation {
                     break;
                 }
                 if writeln!(write_half, "{resp}").is_err() || write_half.flush().is_err() {
@@ -391,7 +441,7 @@ fn write_loop(
                 // The reader clears `connected` on EOF. Checking here is
                 // what lets this writer let go of a dead socket instead
                 // of holding it until the process ends.
-                if !status.connected() && status.generation.load(Ordering::Relaxed) == generation {
+                if !status.connected() && status.generation() == generation {
                     break;
                 }
             }
