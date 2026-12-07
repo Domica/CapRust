@@ -9,7 +9,7 @@
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.38-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.39-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -29,7 +29,7 @@
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.38-win64-setup.exe`.
+1. Run `CapRust-0.9.39-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -165,6 +165,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.39** | 2026-12-07 | MCP: all 27 tools now declare the four tool annotations (m8ven.ai / OpenAI directory compliant); auto-update downloads the setup EXE matching the installed variant (standard/cuda/directml) instead of always the plain one; remote-bridge race fixed (evicted connection could clear the connected status); sidebar zone cards always fill their cell, so the split-seam drag works even with no clip selected |
 | **0.9.38** | 2026-12-06 | Project cache size shown in File menu and Settings > Paths, plus automatic removal of stale cache files (deleted clips / removed media) on project load; new `auto_clean_cache` setting; i18n in all 5 locales |
 | **0.9.37** | 2026-11-30 | Desktop sidebar scroll fixed for good — redundant outer ScrollArea removed (no more double scrollbar) and per-zone scroll ids via `push_id(zone.slot())` so every zone scrolls independently; regression test proves distinct scroll ids per zone |
 | **0.9.36** | 2026-11-22 | Desktop sidebar scroll fix (ScrollArea claims full zone height); Android file-picker guard (resolveActivity check before startActivityForResult, silent no-op on devices without a picker); Kotlin compile fixes (optLong long defaults, dp() mixed-type arithmetic, Toast.makeText Context shadowing); version bump across desktop and Android |

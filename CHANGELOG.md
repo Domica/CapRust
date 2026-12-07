@@ -4,6 +4,17 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.9.39] - 2026-12-07
+
+### Fixed
+- **Auto-update downloads the matching build variant.** The update checker picked the first `*-win64-setup.exe` asset, so a CUDA/DirectML install always got the plain CPU installer. `BuildVariant` (in `crates/core/src/update_checker.rs`) is now detected from the running EXE name (`caprust-app-cuda.exe` / `caprust-app-directml.exe` — the same names the installer and the portable zip use), and `pick_setup_asset()` prefers the exact `CapRust-<v>-win64-setup<variant>.exe`, falling back to the plain asset (releases from before the GPU variants existed) and then to any setup EXE. `UpdateInfo` gained `download_variant`; `check_with_variant()` is split out for tests (6 new unit tests).
+- **Remote bridge status race.** `BridgeStatus` kept `connected` and `generation` in two separate atomics with a check-then-store in `read_loop`, so an evicted connection could store `connected=false` after the newcomer's accept had set it — the settings panel reported no client while one was attached and being served (flaky CI: `a_new_connection_preempts_the_previous_client`). Both fields are now packed into one `AtomicU64`; accept (`client_connected`) and disconnect (`client_disconnected`) are single CAS operations that can no longer interleave badly.
+- **Sidebar zone cards fill their cell.** egui's `allocate_ui` advances the parent by the child's content `min_rect` (not the requested max_rect), and `Frame` paints around the content min_rect — so an empty-state panel (one label, no `ScrollArea`) painted a small card, and dragging the column seam looked like it only shrank the other zone. It only "worked" once a clip was selected, because the properties panel's `ScrollArea` (`auto_shrink([false,false])`) then claimed the full height. `render_zone` now sets the frame's min size to the whole cell; probe test `crates/ui/tests/zone_fill_probe.rs` proves 200px fill vs 60px collapse.
+
+### Changed
+- **MCP tools carry the four annotations.** All 27 tools in `tools/list` now include `annotations` (`readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`) — required by the OpenAI tool directory and m8ven.ai. Central `annotations_for()` mapping in `crates/mcp/src/tools.rs`; an unmapped tool name panics, and two regression tests pin the 27-tool name set and the per-tool hint values.
+- Version bumped to 0.9.39 across the Rust workspace, Android `versionName`/`versionCode` (33), README, docs, and CHANGELOG.
+
 ## [0.9.38] - 2026-12-06
 
 ### Added
