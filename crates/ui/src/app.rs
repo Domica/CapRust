@@ -11374,6 +11374,16 @@ impl CapRustApp {
             .inner_margin(egui::Margin::same(8))
             .outer_margin(egui::Margin::same(4))
             .show(ui, |ui| {
+                // The card must fill the whole cell it was given, even when
+                // the panel inside is a one-line empty state. egui sizes a
+                // Frame around the content's min_rect, and allocate_ui
+                // advances the parent by min_rect only -- so without a
+                // minimum, an empty top zone paints a small card and
+                // dragging the column seam looks like it only shrinks the
+                // bottom zone. (With a clip selected the properties panel's
+                // ScrollArea claims the full height, which is why the seam
+                // appeared to work only then.)
+                ui.set_min_size(egui::vec2(ui.available_width(), ui.available_height()));
                 // The title strip is one row: the picker on the left, the
                 // front card's name in the middle, and the cards behind it
                 // as narrow tabs on the right -- the shape in the sketch.
