@@ -24,7 +24,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn definitions() -> Vec<Value> {
-    vec![
+    let mut defs = vec![
         // â”€â”€ read-only â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         json!({
             "name": "get_project_summary",
@@ -282,7 +282,67 @@ pub fn definitions() -> Vec<Value> {
                 "additionalProperties": false
             }
         }),
-    ]
+    ];
+    // MCP tool annotations. The OpenAI tool directory and m8ven.ai reject a
+    // tools/list response in which any tool lacks any of the four hint
+    // booleans, so attach them here for every tool. A name missing from
+    // `annotations_for` panics instead of shipping an incomplete listing.
+    for def in &mut defs {
+        let name = def["name"]
+            .as_str()
+            .expect("tool definition without a name");
+        let (read_only, destructive, idempotent) = annotations_for(name);
+        def["annotations"] = json!({
+            "readOnlyHint": read_only,
+            "destructiveHint": destructive,
+            "idempotentHint": idempotent,
+            "openWorldHint": false,
+        });
+    }
+    defs
+}
+
+/// (readOnlyHint, destructiveHint, idempotentHint) per tool. openWorldHint is
+/// false for all of them: every tool acts on the local project/session only.
+fn annotations_for(name: &str) -> (bool, bool, bool) {
+    match name {
+        // Pure inspection of project or session state: no side effects, and
+        // repeating the call returns the same answer.
+        "get_project_summary"
+        | "list_tracks"
+        | "list_clips"
+        | "list_media"
+        | "list_assets"
+        | "list_recent_projects"
+        | "preview_status"
+        | "preview_frame"
+        | "export_settings"
+        | "export_status" => (true, false, true),
+        // State-changing: project edits, session switches, settings, export
+        // and save. Undoable where it applies, but every call is a new undo
+        // entry, so not idempotent; marked destructive so clients can ask
+        // for confirmation first.
+        "move_clip"
+        | "split_clip"
+        | "remove_effect"
+        | "set_transition"
+        | "set_clip_volume"
+        | "set_clip_speed"
+        | "set_clip_fade"
+        | "add_clip_to_timeline"
+        | "apply_preset"
+        | "undo"
+        | "redo"
+        | "save_project"
+        | "add_media"
+        | "open_project"
+        | "set_export_setting"
+        | "start_export" => (false, true, false),
+        // Drives playback: a side effect, but not destructive, and repeating
+        // the call is not a no-op (`toggle` twice flips back).
+        "preview_transport" => (false, false, false),
+        other => panic!("unknown MCP tool: {other}"),
+    }
 }
 
 pub fn call<'a, 's>(
@@ -1102,6 +1162,130 @@ fn infer_kind(path: &str) -> Option<MediaKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tool_lists_all_four_annotations() {
+        // m8ven.ai and the OpenAI tool directory reject a tools/list response
+        // in which any tool is missing any of the four hint booleans.
+        let defs = definitions();
+        let mut names: Vec<&str> = defs.iter().map(|d| d["name"].as_str().unwrap()).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "add_clip_to_timeline",
+                "add_media",
+                "apply_preset",
+                "export_settings",
+                "export_status",
+                "get_project_summary",
+                "list_assets",
+                "list_clips",
+                "list_media",
+                "list_recent_projects",
+                "list_tracks",
+                "move_clip",
+                "open_project",
+                "preview_frame",
+                "preview_status",
+                "preview_transport",
+                "redo",
+                "remove_effect",
+                "save_project",
+                "set_clip_fade",
+                "set_clip_speed",
+                "set_clip_volume",
+                "set_export_setting",
+                "set_transition",
+                "split_clip",
+                "start_export",
+                "undo",
+            ]
+        );
+        for def in &defs {
+            let name = def["name"].as_str().unwrap();
+            let ann = def
+                .get("annotations")
+                .unwrap_or_else(|| panic!("{name}: no annotations object"));
+            for key in [
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(key).and_then(Value::as_bool).is_some(),
+                    "{name}: annotation `{key}` missing or not a boolean"
+                );
+            }
+            let read_only = ann["readOnlyHint"].as_bool().unwrap();
+            let destructive = ann["destructiveHint"].as_bool().unwrap();
+            assert!(
+                !(read_only && destructive),
+                "{name}: readOnlyHint and destructiveHint cannot both be true"
+            );
+            assert_eq!(ann["openWorldHint"], false, "{name}: all tools are local");
+        }
+    }
+
+    #[test]
+    fn annotation_hints_match_tool_behavior() {
+        let defs = definitions();
+        let ann_of = |n: &str| -> Value {
+            defs.iter()
+                .find(|d| d["name"] == n)
+                .unwrap_or_else(|| panic!("no tool {n}"))["annotations"]
+                .clone()
+        };
+        // Read-only inspection tools.
+        for n in [
+            "get_project_summary",
+            "list_tracks",
+            "list_clips",
+            "list_media",
+            "list_assets",
+            "list_recent_projects",
+            "preview_status",
+            "preview_frame",
+            "export_settings",
+            "export_status",
+        ] {
+            let a = ann_of(n);
+            assert_eq!(a["readOnlyHint"], true, "{n}");
+            assert_eq!(a["destructiveHint"], false, "{n}");
+            assert_eq!(a["idempotentHint"], true, "{n}");
+        }
+        // Mutating tools.
+        for n in [
+            "move_clip",
+            "split_clip",
+            "remove_effect",
+            "set_transition",
+            "set_clip_volume",
+            "set_clip_speed",
+            "set_clip_fade",
+            "add_clip_to_timeline",
+            "apply_preset",
+            "undo",
+            "redo",
+            "save_project",
+            "add_media",
+            "open_project",
+            "set_export_setting",
+            "start_export",
+        ] {
+            let a = ann_of(n);
+            assert_eq!(a["readOnlyHint"], false, "{n}");
+            assert_eq!(a["destructiveHint"], true, "{n}");
+            assert_eq!(a["idempotentHint"], false, "{n}");
+        }
+        // Transport control: a side effect, but not destructive and not
+        // repeatable in effect.
+        let a = ann_of("preview_transport");
+        assert_eq!(a["readOnlyHint"], false);
+        assert_eq!(a["destructiveHint"], false);
+        assert_eq!(a["idempotentHint"], false);
+    }
 
     fn empty_project() -> ProjectState {
         let mut p = ProjectState::default();
