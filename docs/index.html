@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CapRust v0.9.39 — MCP tool annotations, variant-matching updater, sidebar seam fix</title>
+  <title>CapRust v0.9.40 — two Android APKs (editor + remote companion), editor fixed end-to-end</title>
   <meta name="description" content="A native Windows video editor for short-form creators. Built in Rust. AI captions, auto-reframe, background removal. Free and open source.">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
 
 <header class="hero">
   <div class="container">
-    <div class="badge">v0.9.39 — MCP tools annotated for tool directories, updater picks the matching GPU variant, sidebar seam fix
+    <div class="badge">v0.9.40 — Android split into two APKs (standalone editor + remote companion), editor loopback connect and new-project flow fixed
     <h1>Video editing.<br>Without the drag.</h1>
     <p class="tagline">
       A native Windows video editor for short-form creators.
@@ -265,9 +265,9 @@
 <section id="download" class="download">
   <div class="container">
     <h2>Download CapRust</h2>
-    <p>v0.9.39 fixes the update downloader (it now fetches the setup EXE matching your installed variant — standard, CUDA or DirectML — instead of always the plain one), makes the sidebar split seam draggable even with no clip selected (zone cards always fill their cell now), annotates all 27 MCP tools with readOnly/destructive/idempotent/openWorld hints so the server passes the OpenAI tool directory and m8ven.ai checks, and fixes a remote-bridge race that could report "no client connected" while one was. v0.9.38 added project cache size display and stale cache auto-clean.</p>
+    <p>v0.9.40 ships Android as two APKs — <code>caprust-&lt;v&gt;.apk</code>, a standalone editor with its own Rust engine, and <code>caprust-remote-&lt;v&gt;.apk</code>, the MCP remote companion for controlling the desktop app — and fixes the editor end-to-end: it now actually connects to its on-device engine (the address was a literal placeholder), "New project" creates the project through a new <code>new_project</code> MCP tool (28 tools total), and the timeline shows clips with tap-to-select, transport controls and a per-clip sheet (split, transitions, effects, filters, volume, speed, fade). v0.9.39 fixed the update downloader (it now fetches the setup EXE matching your installed variant — standard, CUDA or DirectML — instead of always the plain one), made the sidebar split seam draggable even with no clip selected, and annotated all MCP tools for the OpenAI tool directory and m8ven.ai.</p>
     <a href="https://github.com/Domica/CapRust/releases/latest" class="btn btn-primary btn-lg">
-      ↓&nbsp; Download v0.9.39 for Windows
+      ↓&nbsp; Download v0.9.40 for Windows
     </a>
     <p class="verify">
       SHA-256 for each release is on the
@@ -339,7 +339,7 @@
         <div class="answer">
           Yes &mdash; and the phone is not the point. CapRust listens on
           a TCP socket speaking the same Model Context Protocol it already
-          serves to Claude Desktop and Cursor: 27 tools, the same undo
+          serves to Claude Desktop and Cursor: 28 tools, the same undo
           stack, the session that is open right now. Off by default, and
           bound to loopback only until you ask for more.
           <br><br>
@@ -349,11 +349,13 @@
           six-digit pairing code becomes required: valid five minutes, one
           try only, exchanged for a stored token you can revoke.
           <br><br>
-          An Android app that speaks this protocol is built in CI and
-          shipped through
-          <a href="https://github.com/Domica/CapRust/actions">nightly builds</a>.
-          It is <em>not</em> part of this release and has not yet had a full
-          pass on a device, so treat it as a preview. Any other MCP client
+          Two Android apps ship with each release and as
+          <a href="https://github.com/Domica/CapRust/actions">nightly builds</a>:
+          <code>caprust-&lt;v&gt;.apk</code>, a standalone editor running its
+          own on-device engine (timeline, transitions, effects, export), and
+          <code>caprust-remote-&lt;v&gt;.apk</code>, the companion that speaks
+          this protocol to your desktop's bridge. Treat both as previews —
+          they have not had a full pass on a device yet. Any other MCP client
           speaks to the same socket &mdash; nothing about remote control
           depends on the phone app existing.
         </div>

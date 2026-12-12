@@ -13,7 +13,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.39-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.40-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -27,7 +27,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.39-win64-setup.exe`.
+1. Run `CapRust-0.9.40-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -107,7 +107,7 @@ A modern video editor focused on **short-form social content**. Built from scrat
 | Speed ramps with easing | Yes - 0.1x-10x, ease + range |
 | Auto-ducking | Yes - sidechaincompress |
 | CLAP plugin hosting | Yes - master chain, undoable, local |
-| MCP server for AI clients | Yes - 27 tools, JSON-RPC over stdio |
+| MCP server for AI clients | Yes - 28 tools, JSON-RPC over stdio |
 | Settings sync (cloud folder) | Yes - Drive, OneDrive, Dropbox, Box, iCloud, Syncthing |
 | Update checker | Yes - GitHub Releases, opt-out |
 | Hardware encoding | Yes (NVENC + AMF, probed at runtime) |
@@ -199,7 +199,7 @@ A modern video editor focused on **short-form social content**. Built from scrat
 
 ### MCP server
 - **Standalone binary** - `caprust-mcp.exe`, line-delimited JSON-RPC 2.0 on stdio
-- **27 tools** - read-only inspection plus mutating operations, all going through `UndoStack`
+- **28 tools** - read-only inspection plus mutating operations, all going through `UndoStack` (incl. `new_project`)
 - **Read-only:** `get_project_summary`, `list_tracks`, `list_clips`, `list_media`
 - **Mutating:** `add_media`, `add_clip_to_timeline`, `move_clip`, `split_clip`, `set_transition`, `set_clip_volume`, `set_clip_speed`, `set_clip_fade`, `undo`, `redo`, `save_project`
 - **No tokio, no rmcp** - 200-line hand-rolled dispatch
@@ -417,6 +417,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.40** | 2026-12-12 | Android ships as TWO APKs: `caprust-<v>.apk` (standalone editor with its own engine, `domica.caprust.editor`) and `caprust-remote-<v>.apk` (MCP remote companion for the desktop app, `domica.caprust.remote`, no engine); shared client + timeline in a `:common` module; editor fixed end-to-end (loopback daemon connect was a literal `[IP_ADDRESS]` placeholder, `new_project` MCP tool — 28 tools now, daemon reloads the pinned project on start, SAF picker replaced by an honest toast); mobile timeline UI with tap-to-select, transport row, and a per-clip sheet (split, transitions, effects, filters, volume, speed, fade, undo/redo/save/export); CI builds, verifies and uploads both APKs |
 | **0.9.39** | 2026-12-07 | MCP: all 27 tools now declare the four tool annotations (m8ven.ai / OpenAI directory compliant); auto-update downloads the setup EXE matching the installed variant (standard/cuda/directml) instead of always the plain one; remote-bridge race fixed (evicted connection could clear the connected status); sidebar zone cards always fill their cell, so the split-seam drag works even with no clip selected |
 | **0.9.38** | 2026-12-06 | Project cache size shown in File menu and Settings > Paths, plus automatic removal of stale cache files (deleted clips / removed media) on project load; new `auto_clean_cache` setting; i18n in all 5 locales |
 | **0.9.37** | 2026-11-30 | Desktop sidebar scroll fixed for good — redundant outer ScrollArea removed (no more double scrollbar) and per-zone scroll ids via `push_id(zone.slot())` so every zone scrolls independently; regression test proves distinct scroll ids per zone |

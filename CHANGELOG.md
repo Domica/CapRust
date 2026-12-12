@@ -4,6 +4,22 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+## [0.9.40] - 2026-12-12
+
+### Added
+- **Android ships as two APKs.** The single APK with two activities is split into `android/app` (the standalone editor, `domica.caprust.editor`, keeps the bundled `libcaprust-androidd.so` + ffmpeg) and `android/remote` (the MCP remote companion for the desktop bridge, `domica.caprust.remote`, own launcher icon, no engine bundled). The JSON-RPC `Client` and the canvas `TimelineView` moved to a new `android/common` library module (`domica.caprust.common`) shared by both; `android.nonTransitiveRClass=true` keeps each module's resources its own. CI (`release.yml`, `nightly.yml`) now builds, verifies (editor APK must contain the engine .so, remote APK must not) and uploads `caprust-<v>.apk` + `caprust-remote-<v>.apk`.
+- **New MCP tool `new_project` (28 tools total).** Creates a fresh project state (name, aspect ratio, base resolution, fps; omitted fields keep the current project's), sets the project path to the target file's parent, merges default models, saves the `.caprust` file immediately and resets the undo stack. `parse_aspect` maps 16:9/9:16/4:5/1:1/2:1/21:9 to the presets and anything else to `Custom(w,h)`; `parse_fps` accepts 24/25/29.97/30/60. 5 new tests; `tools/list` count test updated to 28.
+
+### Fixed
+- **Android editor never connected to its engine.** `EditorActivity.startEngine` called `client.connect("[IP_ADDRESS]", port)` — a literal placeholder — so every engine call failed and the timeline stayed empty. Now connects to the loopback daemon at `127.0.0.1`.
+- **"New project" only wrote SharedPreferences.** `doCreateProject` now calls the `new_project` MCP tool, and the daemon (`crates/android/src/daemon.rs`) loads the pinned `--project` file on start (corrupt file → warn + fresh portrait project), so the editor reopens on the last project. Two new socket tests cover reload-after-restart and empty start.
+- **SAF folder picker stored an unreadable path.** `ACTION_OPEN_DOCUMENT_TREE` returns `content://` URIs (`primary:Documents/x`) which the engine cannot open under scoped storage. The Browse button now says so in a toast and the default location is the app-private external files dir.
+- **Mobile editor UI.** The editor screen now has a real timeline (shared `TimelineView`, tap a clip to select), a transport row (play/pause, −5 s / +5 s seek), undo/redo/save/export buttons, and a per-clip bottom sheet: clip info, split at midpoint, transition-in/out presets, effects, filters, volume ±6 dB, speed 0.5x/2x, 1 s fade in/out, per-effect remove, close.
+- Kotlin compile fixes from the first pass (`370b9c5`): `engineCall` callback is now `() -> Unit` (call sites passed no-arg lambdas), and the toast inside the browse-button click listener uses `this@EditorActivity`.
+
+### Changed
+- Version bumped to 0.9.40 across the Rust workspace, Android `versionName`/`versionCode` (34, both APKs), README, full_readme, docs, and CHANGELOG.
+
 ## [0.9.39] - 2026-12-07
 
 ### Fixed
