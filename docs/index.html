@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CapRust v0.9.40 — two Android APKs (editor + remote companion), editor fixed end-to-end</title>
+  <title>CapRust v0.9.41 — variant-aware update downloads, GPU plugin zips shipped with releases</title>
   <meta name="description" content="A native Windows video editor for short-form creators. Built in Rust. AI captions, auto-reframe, background removal. Free and open source.">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
 
 <header class="hero">
   <div class="container">
-    <div class="badge">v0.9.40 — Android split into two APKs (standalone editor + remote companion), editor loopback connect and new-project flow fixed
+    <div class="badge">v0.9.41 — update "Download" button fetches the variant-matched setup (CUDA/DirectML), GPU plugin zips now ship with releases
     <h1>Video editing.<br>Without the drag.</h1>
     <p class="tagline">
       A native Windows video editor for short-form creators.
@@ -265,9 +265,9 @@
 <section id="download" class="download">
   <div class="container">
     <h2>Download CapRust</h2>
-    <p>v0.9.40 ships Android as two APKs — <code>caprust-&lt;v&gt;.apk</code>, a standalone editor with its own Rust engine, and <code>caprust-remote-&lt;v&gt;.apk</code>, the MCP remote companion for controlling the desktop app — and fixes the editor end-to-end: it now actually connects to its on-device engine (the address was a literal placeholder), "New project" creates the project through a new <code>new_project</code> MCP tool (28 tools total), and the timeline shows clips with tap-to-select, transport controls and a per-clip sheet (split, transitions, effects, filters, volume, speed, fade). v0.9.39 fixed the update downloader (it now fetches the setup EXE matching your installed variant — standard, CUDA or DirectML — instead of always the plain one), made the sidebar split seam draggable even with no clip selected, and annotated all MCP tools for the OpenAI tool directory and m8ven.ai.</p>
+    <p>v0.9.41 fixes the update toast: the "Download" button now opens the setup EXE matching your installed variant (CUDA / DirectML / standard) instead of the generic release page where the plain build is listed first, and shows the variant in the toast. Releases now also ship the GPU plugin zips (<code>caprust-gpu-win64-&lt;provider&gt;-v&lt;v&gt;.zip</code>), so the GPU download button in Settings works on the standard build too. v0.9.40 shipped Android as two APKs — <code>caprust-&lt;v&gt;.apk</code>, a standalone editor with its own Rust engine, and <code>caprust-remote-&lt;v&gt;.apk</code>, the MCP remote companion — and fixed the editor end-to-end (loopback engine connect, real "New project" via a new <code>new_project</code> MCP tool, 28 tools total, mobile timeline with tap-to-select, transport controls and a per-clip sheet).</p>
     <a href="https://github.com/Domica/CapRust/releases/latest" class="btn btn-primary btn-lg">
-      ↓&nbsp; Download v0.9.40 for Windows
+      ↓&nbsp; Download v0.9.41 for Windows
     </a>
     <p class="verify">
       SHA-256 for each release is on the
