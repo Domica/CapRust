@@ -19,8 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import domica.caprust.remote.Client
-import domica.caprust.remote.R
+import domica.caprust.common.Client
 import org.json.JSONObject
 import java.io.File
 

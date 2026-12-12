@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Used by TimelineView, which lives in this module. -->
+    <string name="tl_empty">No clips on the timeline</string>
+</resources>

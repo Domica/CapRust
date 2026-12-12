@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Library module: the manifest carries no components. The two apps
+     (editor, remote) each declare their own activity and icon. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" />

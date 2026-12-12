@@ -1,4 +1,4 @@
-package domica.caprust.remote
+package domica.caprust.common
 
 import android.content.Context
 import android.graphics.Canvas

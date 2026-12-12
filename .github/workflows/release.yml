@@ -413,10 +413,31 @@ jobs:
             echo "no engine for the 32-bit emulator in the APK"; exit 1; }
           echo "APK looks real."
 
-      - name: Upload APK to release
+      # The companion APK carries no engine: it drives a desktop over
+      # MCP, so it only has to contain compiled app code.
+      - name: Verify the remote APK actually contains the app
+        working-directory: android
+        run: |
+          APK=remote/build/outputs/apk/debug/remote-debug.apk
+          test -f "$APK" || { echo "no APK at $APK"; exit 1; }
+          SIZE=$(stat -c%s "$APK")
+          echo "remote APK: $SIZE bytes"
+          if [ "$SIZE" -lt 204800 ]; then
+            echo "remote APK is too small to contain the app."
+            exit 1
+          fi
+          unzip -l "$APK" | grep -q 'classes.dex' || {
+            echo "no classes.dex in the remote APK"; exit 1; }
+          # The companion must NOT carry the engine.
+          if unzip -l "$APK" | grep -q 'libcaprust-androidd.so'; then
+            echo "the remote APK carries the engine; it should not"; exit 1; fi
+          echo "remote APK looks real."
+
+      - name: Upload APKs to release
         env:
           GH_TOKEN: '${{ github.token }}'
         run: |
           VERSION="$(cat Cargo.toml | grep -m1 '^version' | cut -d'"' -f2)"
           cp android/app/build/outputs/apk/debug/app-debug.apk "caprust-${VERSION}.apk"
-          gh release upload "v${VERSION}" "caprust-${VERSION}.apk" --clobber
+          cp android/remote/build/outputs/apk/debug/remote-debug.apk "caprust-remote-${VERSION}.apk"
+          gh release upload "v${VERSION}" "caprust-${VERSION}.apk" "caprust-remote-${VERSION}.apk" --clobber

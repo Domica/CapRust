@@ -4,15 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "domica.caprust.remote"
+    namespace = "domica.caprust.editor"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "domica.caprust.remote"
+        applicationId = "domica.caprust.editor"
         // API 21 is what the NDK clang wrappers are named for and what
-        // covers the devices worth supporting. minSdk has nothing to do
-        // with the Rust engine here: this app only speaks JSON over a
-        // socket.
+        // covers the devices worth supporting. minSdk is set by the
+        // engine, not by the UI: the app speaks JSON over a loopback
+        // socket to the daemon it starts.
         minSdk = 21
         targetSdk = 34
         versionCode = 33
@@ -41,6 +41,8 @@ android {
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
+    // The JSON-RPC client and the timeline view, shared with the remote companion.
+    implementation(project(":common"))
 }
 
 // The engine, as a native binary the app starts.

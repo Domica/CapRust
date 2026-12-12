@@ -1,33 +1,24 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- The bridge listens on loopback by default, so a phone reaches
-         it over the LAN address. No other permission is needed: this
-         app opens a TCP socket and draws a UI. -->
+    <!-- The editor runs its own engine on the phone (caprust-androidd on
+         loopback), so a socket is all it needs. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
-        android:label="@string/app_name"
+        android:label="@string/editor_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.CapRustRemote"
         android:usesCleartextTraffic="true">
 
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:screenOrientation="unspecified">
-        </activity>
-
-        <!-- The editor. Its own icon on the home screen, so the
-             companion and the editor can live side by side: one drives
-             a CapRust on another machine, the other is CapRust. -->
+        <!-- The editor: its own icon on the home screen, next to the
+             remote companion. It is CapRust itself on this device. -->
         <activity
             android:name="domica.caprust.editor.EditorActivity"
             android:exported="true"
-            android:screenOrientation="unspecified"
-            android:label="@string/editor_name">
+            android:screenOrientation="unspecified">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

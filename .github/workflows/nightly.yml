@@ -192,7 +192,7 @@ jobs:
           retention-days: 14
 
   build-android-apk:
-    name: Android remote APK
+    name: Android APKs (editor + remote companion)
     # Pinned, not ubuntu-latest: the label floats, and a newer image's
     # glibc has a smaller _IO_FILE than whisper.cpp expects, which
     # is a hard error in whisper-rs-sys's generated bindings.
@@ -331,8 +331,31 @@ jobs:
             echo "no engine for the 32-bit emulator in the APK"; exit 1; }
           echo "APK looks real."
 
+      # The companion APK: no engine, just compiled app code.
+      - name: Verify the remote APK actually contains the app
+        working-directory: android
+        run: |
+          APK=remote/build/outputs/apk/debug/remote-debug.apk
+          test -f "$APK" || { echo "no APK at $APK"; exit 1; }
+          SIZE=$(stat -c%s "$APK")
+          echo "remote APK: $SIZE bytes"
+          if [ "$SIZE" -lt 204800 ]; then
+            echo "remote APK is too small to contain the app."; exit 1
+          fi
+          unzip -l "$APK" | grep -q 'classes.dex' || {
+            echo "no classes.dex in the remote APK"; exit 1; }
+          if unzip -l "$APK" | grep -q 'libcaprust-androidd.so'; then
+            echo "the remote APK carries the engine; it should not"; exit 1; fi
+          echo "remote APK looks real."
+
       - uses: actions/upload-artifact@v4
         with:
           name: caprust-nightly-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: caprust-nightly-remote-apk
+          path: android/remote/build/outputs/apk/debug/remote-debug.apk
           retention-days: 14
