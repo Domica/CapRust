@@ -1,6 +1,7 @@
 package domica.caprust.editor
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -14,12 +15,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import domica.caprust.common.Client
+import domica.caprust.common.TimelineView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -39,7 +43,6 @@ class EditorActivity : Activity() {
     companion object {
         private const val TAG = "CapRustEditor"
         private const val REQUEST_PICK = 41
-        private const val REQUEST_PICK_FOLDER = 42
     }
 
     /** Which screen is showing. */
@@ -59,14 +62,20 @@ class EditorActivity : Activity() {
     private var newLocation: EditText? = null
     private var newResolution: Int = 1080
     private var newFpsLabel: String = "30 fps"
-
-    /** Folder picked via the system folder picker, if any. */
-    private var pickedFolderUri: Uri? = null
+    private var newAspect: String = "9:16"
 
     /** Preview + timeline views (built once, reused). */
     private lateinit var preview: ImageView
-    private lateinit var timeline: LinearLayout
+    private lateinit var timelineView: TimelineView
     private lateinit var exportProgress: TextView
+    private var headerTitle: TextView? = null
+    private var homeStatus: TextView? = null
+
+    /** Last clip list from the engine; the clip sheet reads it. */
+    private var clipsCache: JSONArray = JSONArray()
+    private var selectedClip: String? = null
+    private var projectName: String = ""
+    private var sheet: Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -77,6 +86,7 @@ class EditorActivity : Activity() {
     }
 
     override fun onDestroy() {
+        sheet?.dismiss()
         previewTicker.removeCallbacks(previewRunnable)
         daemon.stop()
         client.disconnect()
@@ -98,6 +108,21 @@ class EditorActivity : Activity() {
         if (screen == Screen.Editor) {
             refresh()
             previewTicker.post(previewRunnable)
+        }
+        if (screen == Screen.Home) {
+            // The daemon keeps one pinned project across app restarts;
+            // show it here so "open the project" is one tap.
+            client.call("get_project_summary") { ok, text ->
+                runOnUiThread {
+                    if (!ok) return@runOnUiThread
+                    val s = try { JSONObject(text) } catch (e: Exception) { null }
+                    val n = s?.optString("name")
+                    if (!n.isNullOrEmpty()) {
+                        projectName = n
+                        homeStatus?.text = n
+                    }
+                }
+            }
         }
     }
 
@@ -124,12 +149,26 @@ class EditorActivity : Activity() {
         }
         root.addView(title)
 
+        homeStatus = TextView(this).apply {
+            text = getString(R.string.editor_ready)
+            textSize = 14f
+            setTextColor(0xFF9AA0A6.toInt())
+            setPadding(0, dp(8), 0, dp(24))
+        }
+        root.addView(homeStatus)
+
+        val openBtn = Button(this).apply {
+            text = getString(R.string.editor_open)
+            textSize = 18f
+            setAllCaps(false)
+            setPadding(0, dp(16), 0, dp(16))
+            setOnClickListener { show(Screen.Editor) }
+        }
+        root.addView(openBtn, LinearLayout.LayoutParams(dp(220), dp(52)))
+
         root.addView(
             TextView(this).apply {
-                text = getString(R.string.editor_ready)
-                textSize = 14f
-                setTextColor(0xFF9AA0A6.toInt())
-                setPadding(0, dp(8), 0, dp(24))
+                setPadding(0, dp(12), 0, dp(12))
             },
         )
 
@@ -142,126 +181,7 @@ class EditorActivity : Activity() {
         }
         root.addView(newBtn, LinearLayout.LayoutParams(dp(220), dp(52)))
 
-        root.addView(
-            TextView(this).apply {
-                setPadding(0, dp(12), 0, dp(12))
-            },
-        )
-
-        val recentBtn = Button(this).apply {
-            text = getString(R.string.editor_btn_recent)
-            textSize = 18f
-            setAllCaps(false)
-            setPadding(0, dp(16), 0, dp(16))
-            setOnClickListener { showRecent() }
-        }
-        root.addView(recentBtn, LinearLayout.LayoutParams(dp(220), dp(52)))
-
         return root
-    }
-
-    /** Show recent projects — inline on the Home screen for now. */
-    private fun showRecent() {
-        val prefs = getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
-        val recent = prefs.getString("recent_projects", "[]") ?: "[]"
-        val arr = try {
-            org.json.JSONArray(recent)
-        } catch (_: Exception) {
-            org.json.JSONArray()
-        }
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            setBackgroundColor(0xFF101014.toInt())
-        }
-
-        root.addView(
-            TextView(this).apply {
-                text = getString(R.string.editor_recent_title)
-                textSize = 22f
-                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
-                setTextColor(0xFFE8EAED.toInt())
-                setPadding(0, dp(4), 0, dp(16))
-            },
-        )
-
-        if (arr.length() == 0) {
-            root.addView(
-                TextView(this).apply {
-                    text = getString(R.string.editor_no_recent)
-                    textSize = 15f
-                    setTextColor(0xFF9AA0A6.toInt())
-                    setPadding(0, dp(8), 0, dp(8))
-                },
-            )
-        } else {
-            for (i in 0 until arr.length()) {
-                val entry = arr.optJSONObject(i) ?: continue
-                val name = entry.optString("name", "?")
-                val path = entry.optString("path", "")
-                val res = entry.optInt("resolution", 1080)
-                val fps = entry.optString("fps", "30 fps")
-
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                }
-                row.addView(
-                    Button(this).apply {
-                        text = "$name   ($res px, $fps)"
-                        textSize = 16f
-                        setAllCaps(false)
-                        setPadding(0, dp(12), 0, dp(12))
-                        setOnClickListener {
-                            openRecent(name, path)
-                        }
-                    },
-                    LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(52),
-                    ),
-                )
-                root.addView(row)
-                root.addView(
-                    TextView(this).apply {
-                        text = path
-                        textSize = 11f
-                        setTextColor(0xFF6A6F76.toInt())
-                        setPadding(0, dp(2), 0, dp(10))
-                    },
-                )
-            }
-        }
-
-        root.addView(
-            TextView(this).apply {
-                setPadding(0, dp(16), 0, dp(16))
-            },
-        )
-
-        root.addView(
-            Button(this).apply {
-                text = getString(R.string.editor_back)
-                textSize = 16f
-                setAllCaps(false)
-                setPadding(0, dp(16), 0, dp(16))
-                setOnClickListener { show(Screen.Home) }
-            },
-            LinearLayout.LayoutParams(dp(160), dp(52)),
-        )
-
-        setContentView(root)
-        current = Screen.Home // keep logical state on Home
-    }
-
-    /** Open a recent project and switch to the editor. */
-    private fun openRecent(name: String, path: String) {
-        val prefs = getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
-        prefs.edit()
-            .putString("project_name", name)
-            .putString("project_path", path)
-            .apply()
-        status?.text = "Opened: $name"
-        show(Screen.Editor)
     }
 
     // ---- new project screen ---------------------------------------------
@@ -322,7 +242,10 @@ class EditorActivity : Activity() {
         )
         val locRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         newLocation = EditText(this).apply {
-            hint = getExternalFilesDir(null)?.absolutePath ?: ""
+            // A real path the engine (running as this app) can read:
+            // the app-specific external dir needs no permission under
+            // scoped storage.
+            setText(defaultLocation())
             setTextColor(0xFFE8EAED.toInt())
             setHintTextColor(0xFF6A6F76.toInt())
         }
@@ -337,15 +260,12 @@ class EditorActivity : Activity() {
                 setAllCaps(false)
                 setPadding(0, dp(10), 0, dp(10))
                 setOnClickListener {
-                    val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
-                        addCategory(Intent.CATEGORY_OPENABLE)
-                    }
-                    // Some devices have no app that handles ACTION_OPEN_DOCUMENT_TREE
-                    // (no system file picker). The manual text field below is the
-                    // fallback — users can type or paste a path there.
-                    if (packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) != null) {
-                        startActivityForResult(i, REQUEST_PICK_FOLDER)
-                    }
+                    // Scoped storage: a SAF picker hands out content://
+                    // URIs (lastPathSegment like "primary:Documents/x"),
+                    // which are not real paths and which the engine
+                    // cannot open. Say so instead of silently doing
+                    // nothing or storing a broken path.
+                    Toast.makeText(this, getString(R.string.editor_no_saf), Toast.LENGTH_LONG).show()
                 }
             },
             LinearLayout.LayoutParams(dp(96), dp(48)),
@@ -466,6 +386,62 @@ class EditorActivity : Activity() {
 
         root.addView(
             TextView(this).apply {
+                setPadding(0, dp(10), 0, dp(2))
+            },
+        )
+
+        // Aspect ratio
+        root.addView(
+            TextView(this).apply {
+                text = getString(R.string.editor_field_aspect)
+                textSize = 14f
+                setTextColor(0xFF9AA0A6.toInt())
+                setPadding(0, dp(6), 0, dp(2))
+            },
+        )
+        val aspectRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        aspectRow.addView(
+            TextView(this).apply {
+                text = newAspect
+                textSize = 14f
+                setTextColor(0xFFE8EAED.toInt())
+            },
+            LinearLayout.LayoutParams(dp(80), dp(48)),
+        )
+        val aspectOptions = listOf("9:16", "16:9", "1:1", "4:5")
+        var aspectIdx = aspectOptions.indexOf(newAspect).coerceAtLeast(0)
+        aspectRow.addView(
+            Button(this).apply {
+                text = "<"
+                textSize = 20f
+                setAllCaps(false)
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener {
+                    aspectIdx = (aspectIdx - 1 + aspectOptions.size) % aspectOptions.size
+                    newAspect = aspectOptions[aspectIdx]
+                    (aspectRow.getChildAt(0) as TextView).text = newAspect
+                }
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44)),
+        )
+        aspectRow.addView(
+            Button(this).apply {
+                text = ">"
+                textSize = 20f
+                setAllCaps(false)
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener {
+                    aspectIdx = (aspectIdx + 1) % aspectOptions.size
+                    newAspect = aspectOptions[aspectIdx]
+                    (aspectRow.getChildAt(0) as TextView).text = newAspect
+                }
+            },
+            LinearLayout.LayoutParams(dp(44), dp(44)),
+        )
+        root.addView(aspectRow)
+
+        root.addView(
+            TextView(this).apply {
                 setPadding(0, dp(16), 0, dp(16))
             },
         )
@@ -502,67 +478,40 @@ class EditorActivity : Activity() {
         return root
     }
 
-    /** Validate and create the project, then switch to the editor. */
+    /** The default project location: a real path the engine can read. */
+    private fun defaultLocation(): String =
+        getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+
+    /** Validate and create the project in the engine, then switch to the editor. */
     private fun doCreateProject() {
         val name = newName?.text?.toString()?.trim() ?: ""
         if (name.isEmpty()) {
             Toast.makeText(this, getString(R.string.editor_btn_create_hint), Toast.LENGTH_LONG).show()
             return
         }
-
-        // Use the picked folder if one was chosen, otherwise the text field.
-        val location = pickedFolderUri?.lastPathSegment
-            ?: newLocation?.text?.toString()?.trim() ?: ""
-        if (location.isEmpty()) {
-            Toast.makeText(this, getString(R.string.editor_btn_create_hint), Toast.LENGTH_LONG).show()
-            return
-        }
-
-        val projectFolder = File(location, name).apply { mkdirs() }
-        val prefs = getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
-        prefs.edit()
-            .putString("project_name", name)
-            .putString("project_path", projectFolder.absolutePath)
-            .putInt("project_resolution", newResolution)
-            .putString("project_fps", newFpsLabel)
-            .putString("project_folder_uri", pickedFolderUri?.toString() ?: "")
-            .apply()
-
-        // Add to recent projects
-        addToRecent(name, projectFolder.absolutePath)
-
-        status?.text = "Created: $name"
-        show(Screen.Editor)
-    }
-
-    /** Remember this project under "recent". */
-    private fun addToRecent(name: String, path: String) {
-        val prefs = getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
-        val existing = prefs.getString("recent_projects", "[]") ?: "[]"
-        val arr = try {
-            org.json.JSONArray(existing)
-        } catch (_: Exception) {
-            org.json.JSONArray()
-        }
-        // Remove duplicate if present
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i)
-            if (o != null && o.optString("path") == path) {
-                arr.remove(i)
-                break
+        val fps = newFpsLabel.removeSuffix(" fps").trim().toDoubleOrNull() ?: 30.0
+        // The daemon is pinned to one project file; new_project resets
+        // the engine state and writes that file, so the project survives
+        // app restarts. The location field is informational on Android.
+        val args = JSONObject()
+            .put("name", name)
+            .put("aspect", newAspect)
+            .put("base_resolution", newResolution)
+            .put("fps", fps)
+        status?.text = getString(R.string.editor_creating)
+        client.call("new_project", args) { ok, text ->
+            runOnUiThread {
+                if (!ok) {
+                    status?.text = getString(R.string.editor_call_failed, text)
+                    Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                projectName = name
+                getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
+                    .edit().putString("project_name", name).apply()
+                show(Screen.Editor)
             }
         }
-        val entry = org.json.JSONObject()
-            .put("name", name)
-            .put("path", path)
-            .put("resolution", newResolution)
-            .put("fps", newFpsLabel)
-        arr.put(entry)
-        // Keep only the last 10
-        while (arr.length() > 10) {
-            arr.remove(0)
-        }
-        prefs.edit().putString("recent_projects", arr.toString()).apply()
     }
 
     // ---- editor screen --------------------------------------------------
@@ -589,15 +538,14 @@ class EditorActivity : Activity() {
                 setOnClickListener { backToHome() }
             },
         )
-        header.addView(
-            TextView(this).apply {
-                text = projectTitle()
-                textSize = 17f
-                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
-                setTextColor(0xFFE8EAED.toInt())
-                setPadding(dp(8), 0, 0, 0)
-            },
-        )
+        headerTitle = TextView(this).apply {
+            text = projectTitle()
+            textSize = 17f
+            setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+            setTextColor(0xFFE8EAED.toInt())
+            setPadding(dp(8), 0, 0, 0)
+        }
+        header.addView(headerTitle)
         root.addView(header)
 
         status = TextView(this).apply {
@@ -621,13 +569,37 @@ class EditorActivity : Activity() {
             ),
         )
 
+        // Transport: play/pause and skip, driven through the engine.
+        val transportRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        transportRow.addView(
+            button(R.string.editor_play_pause) { transport("toggle") },
+            LinearLayout.LayoutParams(0, dp(40), 1f),
+        )
+        transportRow.addView(
+            button(R.string.editor_back5) { transport("seek_back", byMs = 5000L) },
+            LinearLayout.LayoutParams(0, dp(40), 1f),
+        )
+        transportRow.addView(
+            button(R.string.editor_fwd5) { transport("seek_fwd", byMs = 5000L) },
+            LinearLayout.LayoutParams(0, dp(40), 1f),
+        )
+        root.addView(transportRow)
+
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(
             button(R.string.editor_add_media) { pickMedia() },
             LinearLayout.LayoutParams(0, dp(44), 1f),
         )
         buttons.addView(
-            button(R.string.editor_preview_button) { renderPreview() },
+            button(R.string.editor_undo) { engineCall("undo") { refresh() } },
+            LinearLayout.LayoutParams(0, dp(44), 1f),
+        )
+        buttons.addView(
+            button(R.string.editor_redo) { engineCall("redo") { refresh() } },
+            LinearLayout.LayoutParams(0, dp(44), 1f),
+        )
+        buttons.addView(
+            button(R.string.editor_save) { engineCall("save_project") {} },
             LinearLayout.LayoutParams(0, dp(44), 1f),
         )
         buttons.addView(
@@ -642,12 +614,22 @@ class EditorActivity : Activity() {
         }
         root.addView(exportProgress)
 
-        val scroll = ScrollView(this)
-        timeline = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, dp(8))
+        // The timeline: one drawn row per track, clips placed by start
+        // and duration. Tapping a clip opens its action sheet.
+        timelineView = TimelineView(this).apply {
+            onPick = { id ->
+                selectedClip = id
+                setSelected(id)
+                showClipSheet(id)
+            }
         }
-        scroll.addView(timeline)
+        val scroll = ScrollView(this)
+        scroll.addView(
+            timelineView,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(160),
+            ),
+        )
         root.addView(
             scroll,
             LinearLayout.LayoutParams(
@@ -660,11 +642,13 @@ class EditorActivity : Activity() {
         return root
     }
 
-    /** Project name for the header, from preferences. */
-    private fun projectTitle(): String {
-        val prefs = getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
-        return prefs.getString("project_name", getString(R.string.title_project)) ?: getString(R.string.title_project)
-    }
+    /** Project name for the header: the engine's, else the last saved pref. */
+    private fun projectTitle(): String =
+        projectName.ifEmpty {
+            getSharedPreferences("caprust_editor", Activity.MODE_PRIVATE)
+                .getString("project_name", getString(R.string.title_project))
+                ?: getString(R.string.title_project)
+        }
 
     // ---- buttons --------------------------------------------------------
 
@@ -687,7 +671,9 @@ class EditorActivity : Activity() {
                 }
                 status?.text = getString(R.string.editor_listening, port)
                 client.setToken(token)
-                client.connect("[IP_ADDRESS]", port) { connected, err ->
+                // The daemon listens on loopback; the app and the engine
+                // are the same process owner on one device.
+                client.connect("127.0.0.1", port) { connected, err ->
                     runOnUiThread {
                         if (!connected) {
                             status?.text = getString(R.string.editor_engine_failed, err)
@@ -708,59 +694,277 @@ class EditorActivity : Activity() {
         }
     }
 
-    /** Ask the engine what is on the timeline. */
+    /** Ask the engine what is on the timeline and redraw the map. */
     private fun refresh() {
         client.call("list_clips") { ok, text ->
             runOnUiThread {
-                timeline.removeAllViews()
                 if (!ok) {
                     status?.text = getString(R.string.editor_call_failed, text)
                     return@runOnUiThread
                 }
                 val clips = try {
-                    org.json.JSONArray(text)
+                    JSONArray(text)
                 } catch (e: Exception) {
-                    org.json.JSONArray()
+                    JSONArray()
                 }
+                clipsCache = clips
+                var total = 1L
                 for (i in 0 until clips.length()) {
-                    val clip = clips.optJSONObject(i) ?: continue
-                    val labelStr = (clip.optString("name").ifEmpty { clip.optString("path", "?") }) + " (" + (clip.optLong("duration_ms", 5000L) / 1000L) + "s)";
-                    val tv = TextView(this).apply {
-                        setText(labelStr + " │ " + (if (clip.optString("transition_in").isNotEmpty()) "→" else "") + (if (clip.optString("transition_out").isNotEmpty()) "←" else ""))
-                        setTextColor(0xFFE8EAED.toInt())
-                        setBackgroundColor(if (clip.optString("transition_in").isNotEmpty() || clip.optString("transition_out").isNotEmpty()) 0xFF8B3A3A.toInt() else 0xFF252530.toInt())
-                        textSize = 13f
-                        setPadding(dp(8), dp(4), dp(8), dp(4))
-                    }
-                    tv.setOnTouchListener { v, event ->
-                        when (event.action) {
-                            android.view.MotionEvent.ACTION_DOWN -> {
-                                v.tag = event.rawX.toInt()
-                                true
-                            }
-                            android.view.MotionEvent.ACTION_MOVE -> {
-                                val prev = v.tag as? Int ?: event.rawX.toInt()
-                                val dx = event.rawX.toInt() - prev
-                                v.tag = event.rawX.toInt()
-                                v.x += dx
-                                true
-                            }
-                            else -> false
-                        }
-                    }
-                    timeline.addView(tv)
+                    val c = clips.optJSONObject(i) ?: continue
+                    total = maxOf(total, c.optLong("start_time_ms") + c.optLong("duration_ms", 1L))
                 }
-                if (clips.length() == 0) {
-                    timeline.addView(
-                        TextView(this).apply {
-                            setText(getString(R.string.editor_empty_timeline))
-                            setTextColor(0xFF9AA0A6.toInt())
-                            textSize = 14f
+                timelineView.setClips(clips, total)
+                timelineView.setSelected(selectedClip)
+                // Reserve exactly as many rows as the tracks need.
+                timelineView.post {
+                    val lp = timelineView.layoutParams
+                    if (lp != null) {
+                        lp.height = maxOf(timelineView.desiredHeight(timelineView.width), dp(80))
+                        timelineView.layoutParams = lp
+                    }
+                }
+            }
+        }
+        client.call("get_project_summary") { ok, text ->
+            runOnUiThread {
+                if (!ok) return@runOnUiThread
+                val s = try { JSONObject(text) } catch (e: Exception) { null }
+                val n = s?.optString("name")
+                if (!n.isNullOrEmpty()) {
+                    projectName = n
+                    headerTitle?.text = n
+                    homeStatus?.text = n
+                }
+            }
+        }
+    }
+
+    /** Call a tool; toast on error, then run [after] either way. */
+    private fun engineCall(name: String, args: JSONObject = JSONObject(), after: (Boolean, String) -> Unit = { _, _ -> }) {
+        client.call(name, args) { ok, text ->
+            runOnUiThread {
+                if (!ok) Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                after(ok, text)
+            }
+        }
+    }
+
+    /** Drive the preview transport, then repaint the frame. */
+    private fun transport(action: String, byMs: Long? = null, atMs: Long? = null) {
+        val args = JSONObject().put("action", action)
+        byMs?.let { args.put("by_ms", it) }
+        atMs?.let { args.put("at_ms", it) }
+        engineCall("preview_transport", args) { renderPreview() }
+    }
+
+    // ---- clip actions ---------------------------------------------------
+
+    private fun findClip(id: String): JSONObject? {
+        for (i in 0 until clipsCache.length()) {
+            val c = clipsCache.optJSONObject(i) ?: continue
+            if (c.optString("id") == id) return c
+        }
+        return null
+    }
+
+    /** Open the action sheet for a clip: split, transitions, effects, volume, speed, fade. */
+    private fun showClipSheet(clipId: String) {
+        val clip = findClip(clipId) ?: return
+        client.call("list_assets") { ok, text ->
+            runOnUiThread {
+                if (!ok) {
+                    Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val assets = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+                buildSheet(clipId, clip, assets)
+            }
+        }
+    }
+
+    private fun buildSheet(clipId: String, clip: JSONObject, assets: JSONObject) {
+        sheet?.dismiss()
+        val name = clip.optString("name").ifEmpty { clip.optString("media_id", "?") }
+        val durMs = clip.optLong("duration_ms", 0L)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setBackgroundColor(0xFF1A1A20.toInt())
+        }
+        root.addView(
+            TextView(this).apply {
+                text = "$name  (${durMs / 1000L}s)"
+                textSize = 18f
+                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+                setTextColor(0xFFE8EAED.toInt())
+                setPadding(0, 0, 0, dp(8))
+            },
+        )
+
+        fun info(line: String) {
+            root.addView(
+                TextView(this).apply {
+                    text = line
+                    textSize = 13f
+                    setTextColor(0xFF9AA0A6.toInt())
+                    setPadding(0, dp(2), 0, dp(2))
+                },
+            )
+        }
+        val tIn = clip.optString("transition_in")
+        val tOut = clip.optString("transition_out")
+        val tDur = clip.optLong("transition_duration_ms", 0L)
+        info(getString(R.string.editor_trans_in) + ": " + tIn.ifEmpty { "—" } + (if (tDur > 0) " (${tDur} ms)" else ""))
+        info(getString(R.string.editor_trans_out) + ": " + tOut.ifEmpty { "—" })
+        val effects = clip.optJSONArray("effects")
+        val effectIds = StringBuilder()
+        if (effects != null) {
+            for (i in 0 until effects.length()) {
+                if (i > 0) effectIds.append(", ")
+                effectIds.append(effects.optJSONObject(i)?.optString("effect_id") ?: "?")
+            }
+        }
+        info(getString(R.string.editor_effects) + ": " + effectIds.toString().ifEmpty { "—" })
+        info(
+            getString(R.string.editor_volume) + ": ${clip.optDouble("volume_db", 0.0)} dB   " +
+                getString(R.string.editor_speed) + ": ${clip.optDouble("speed", 1.0)}x",
+        )
+
+        fun actionRow(label: Int, onClick: () -> Unit) {
+            root.addView(
+                button(label, onClick),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
+                    setMargins(0, dp(4), 0, dp(4))
+                },
+            )
+        }
+
+        // Split at the midpoint.
+        actionRow(R.string.editor_split) {
+            engineCall("split_clip", JSONObject().put("clip_id", clipId).put("at_ms", durMs / 2L)) { refresh() }
+            sheet?.dismiss()
+        }
+
+        // One scrollable row of presets per category; "Clear" sends "none".
+        fun presetRow(label: Int, ids: JSONArray?, onPick: (String) -> Unit) {
+            root.addView(
+                TextView(this).apply {
+                    text = getString(label)
+                    textSize = 13f
+                    setTextColor(0xFF9AA0A6.toInt())
+                    setPadding(0, dp(10), 0, dp(4))
+                },
+            )
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            if (ids != null) {
+                for (i in 0 until ids.length()) {
+                    val id = ids.optString(i)
+                    row.addView(
+                        Button(this).apply {
+                            text = id
+                            textSize = 12f
+                            setAllCaps(false)
+                            setPadding(dp(10), 0, dp(10), 0)
+                            setOnClickListener { onPick(id) }
+                        },
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                            setMargins(0, 0, dp(6), 0)
                         },
                     )
                 }
             }
+            row.addView(
+                Button(this).apply {
+                    text = getString(R.string.editor_clear)
+                    textSize = 12f
+                    setAllCaps(false)
+                    setOnClickListener { onPick("none") }
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)),
+            )
+            val hs = HorizontalScrollView(this)
+            hs.addView(row)
+            root.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         }
+        presetRow(R.string.editor_trans_in, assets.optJSONArray("transitions")) { id ->
+            engineCall("set_transition", JSONObject().put("clip_id", clipId).put("edge", "in").put("transition_id", id)) { refresh() }
+            sheet?.dismiss()
+        }
+        presetRow(R.string.editor_trans_out, assets.optJSONArray("transitions")) { id ->
+            engineCall("set_transition", JSONObject().put("clip_id", clipId).put("edge", "out").put("transition_id", id)) { refresh() }
+            sheet?.dismiss()
+        }
+        presetRow(R.string.editor_effects, assets.optJSONArray("effects")) { id ->
+            engineCall("apply_preset", JSONObject().put("clip_id", clipId).put("kind", "effect").put("preset_id", id)) { refresh() }
+            sheet?.dismiss()
+        }
+        presetRow(R.string.editor_filters, assets.optJSONArray("filters")) { id ->
+            engineCall("apply_preset", JSONObject().put("clip_id", clipId).put("kind", "filter").put("preset_id", id)) { refresh() }
+            sheet?.dismiss()
+        }
+
+        // Volume / speed / fade in one row.
+        val volDb = clip.optDouble("volume_db", 0.0)
+        val speed = clip.optDouble("speed", 1.0)
+        val vsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun vsButton(label: String, onClick: () -> Unit) {
+            vsRow.addView(
+                Button(this).apply {
+                    text = label
+                    textSize = 12f
+                    setAllCaps(false)
+                    setPadding(dp(8), 0, dp(8), 0)
+                    setOnClickListener { onClick() }
+                },
+                LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(0, 0, dp(4), 0) },
+            )
+        }
+        vsButton(getString(R.string.editor_vol_down)) {
+            engineCall("set_clip_volume", JSONObject().put("clip_id", clipId).put("db", volDb - 6.0)) { refresh() }
+            sheet?.dismiss()
+        }
+        vsButton(getString(R.string.editor_vol_up)) {
+            engineCall("set_clip_volume", JSONObject().put("clip_id", clipId).put("db", volDb + 6.0)) { refresh() }
+            sheet?.dismiss()
+        }
+        vsButton("0.5x") {
+            engineCall("set_clip_speed", JSONObject().put("clip_id", clipId).put("speed", 0.5)) { refresh() }
+            sheet?.dismiss()
+        }
+        vsButton("${speed}x") {
+            engineCall("set_clip_speed", JSONObject().put("clip_id", clipId).put("speed", if (speed >= 2.0) 1.0 else speed * 2.0)) { refresh() }
+            sheet?.dismiss()
+        }
+        vsButton(getString(R.string.editor_fade)) {
+            engineCall("set_clip_fade", JSONObject().put("clip_id", clipId).put("fade_in_ms", 1000L).put("fade_out_ms", 1000L)) { refresh() }
+            sheet?.dismiss()
+        }
+        root.addView(vsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(6), 0, dp(6)) })
+
+        // Remove one effect at a time.
+        if (effects != null) {
+            for (i in 0 until effects.length()) {
+                val eid = effects.optJSONObject(i)?.optString("effect_id") ?: continue
+                actionRow(R.string.editor_remove_effect) {
+                    engineCall("remove_effect", JSONObject().put("clip_id", clipId).put("effect_id", eid)) { refresh() }
+                    sheet?.dismiss()
+                }
+                // Label per effect: the shared button shows the generic text,
+                // so set it on the row just added.
+                val last = root.getChildAt(root.childCount - 1)
+                if (last is Button) last.text = getString(R.string.editor_remove_effect_named, eid)
+            }
+        }
+
+        actionRow(R.string.editor_close) { sheet?.dismiss() }
+
+        val d = Dialog(this)
+        val scroll = ScrollView(this)
+        scroll.addView(root)
+        d.setContentView(scroll)
+        d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        sheet = d
+        d.show()
     }
 
     /** Pick a file, copy it where the engine can read it, and import it. */
@@ -768,31 +972,16 @@ class EditorActivity : Activity() {
         val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
         if (packageManager.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY) != null) {
             startActivityForResult(i, REQUEST_PICK)
+        } else {
+            // Some devices have no app that handles ACTION_GET_CONTENT;
+            // say so instead of the button appearing dead.
+            Toast.makeText(this, getString(R.string.editor_no_picker), Toast.LENGTH_LONG).show()
         }
     }
 
     @Deprecated("the platform asks for it this way")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-
-        // Folder picker result: user picked a directory (Downloads, Movies, etc.)
-        if (requestCode == REQUEST_PICK_FOLDER) {
-            if (resultCode == RESULT_OK) {
-                data?.data?.let { uri ->
-                    // Hold on to this URI across restarts
-                    contentResolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
-                    pickedFolderUri = uri
-                    // Show a friendly name: last path segment, or the URI itself
-                    val display = uri.lastPathSegment ?: uri.toString()
-                    newLocation?.setText(display)
-                    status?.text = getString(R.string.editor_folder_picked, display)
-                }
-            }
-            return
-        }
 
         if (requestCode != REQUEST_PICK || resultCode != RESULT_OK) return
         val uri: Uri = data?.data ?: return

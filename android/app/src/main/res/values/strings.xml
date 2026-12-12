@@ -42,4 +42,32 @@
     <string name="editor_empty_timeline">The timeline is empty. Add a file.</string>
     <string name="editor_share">Share the video</string>
     <string name="editor_rendering">Rendering a frame…</string>
+
+    <!-- Home / new-project additions -->
+    <string name="editor_open">Open project</string>
+    <string name="editor_creating">Creating project…</string>
+    <string name="editor_no_saf">Android scoped storage: the engine can only read its own app folder, so the default location is used. Type a path inside it if you need another.</string>
+    <string name="editor_field_aspect">Aspect ratio</string>
+
+    <!-- Editor transport and actions -->
+    <string name="editor_play_pause">Play / Pause</string>
+    <string name="editor_back5">−5s</string>
+    <string name="editor_fwd5">+5s</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_save">Save</string>
+    <string name="editor_split">Split at midpoint</string>
+    <string name="editor_trans_in">Transition in</string>
+    <string name="editor_trans_out">Transition out</string>
+    <string name="editor_effects">Effects</string>
+    <string name="editor_filters">Filters</string>
+    <string name="editor_volume">Volume</string>
+    <string name="editor_speed">Speed</string>
+    <string name="editor_fade">Fade 1s in+out</string>
+    <string name="editor_vol_up">Vol +6 dB</string>
+    <string name="editor_vol_down">Vol −6 dB</string>
+    <string name="editor_clear">Clear</string>
+    <string name="editor_close">Close</string>
+    <string name="editor_remove_effect">Remove effect</string>
+    <string name="editor_remove_effect_named">Remove %1$s</string>
 </resources>
