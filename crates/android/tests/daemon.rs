@@ -285,3 +285,53 @@ fn the_daemon_starts_an_export_and_reports_the_progress() {
     assert!(out.exists(), "the video is at {}", out.display());
     assert!(std::fs::metadata(&out).unwrap().len() > 1000);
 }
+
+#[test]
+fn the_daemon_reloads_the_pinned_project_and_new_project_persists() {
+    let dir = scratch("reload");
+    // A project saved by a previous app run, at the pinned path.
+    let mut saved = caprust_core::project::ProjectState::default();
+    saved.name = "My Phone Project".into();
+    caprust_core::project_io::save_project(&saved, &dir.join("project.caprust")).unwrap();
+
+    let (port, token) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c = Client::connect(port, &token);
+    let summary = c.result_json("get_project_summary", json!({}));
+    assert_eq!(
+        summary["name"], "My Phone Project",
+        "the daemon loaded the pinned file: {summary:?}"
+    );
+
+    // new_project replaces it and writes the pinned file...
+    let out = c.result_json(
+        "new_project",
+        json!({ "name": "Second Cut", "aspect": "16:9", "fps": 30, "base_resolution": 1080 }),
+    );
+    assert_eq!(out["ok"], true, "{out:?}");
+    assert_eq!(out["name"], "Second Cut");
+    assert!(dir.join("project.caprust").exists());
+
+    // ...so a restarted daemon on the same path comes up with it.
+    let (port2, token2) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c2 = Client::connect(port2, &token2);
+    let summary2 = c2.result_json("get_project_summary", json!({}));
+    assert_eq!(
+        summary2["name"], "Second Cut",
+        "a restart reloads what new_project saved: {summary2:?}"
+    );
+    assert_eq!(summary2["aspect_ratio"], "Landscape16x9");
+}
+
+#[test]
+fn the_daemon_starts_empty_when_there_is_no_project_file() {
+    let dir = scratch("fresh");
+    let (port, token) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c = Client::connect(port, &token);
+    let summary = c.result_json("get_project_summary", json!({}));
+    assert_eq!(summary["clip_count"], 0, "{summary:?}");
+    assert_eq!(summary["aspect_ratio"], "Portrait9x16", "{summary:?}");
+    assert!(!dir.join("project.caprust").exists(), "nothing is written until new_project");
+}

@@ -5,9 +5,10 @@
 //! - mutating  â€” every change goes through `UndoStack::execute`, per
 //!   DIRECTIVES Â§6 and Â§35.3. No direct mutation of `ProjectState`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
+use caprust_core::aspect_ratio::AspectRatio;
 use caprust_core::clip::{Clip, ClipType};
 use caprust_core::commands::add_media::AddMediaCommand;
 use caprust_core::commands::ripple::RippleInsertCommand;
@@ -17,6 +18,7 @@ use caprust_core::commands::set_effect::{
 };
 use caprust_core::commands::split_clip::SplitClipCommand;
 use caprust_core::commands::UndoStack;
+use caprust_core::frame_rate::FrameRate;
 use caprust_core::media::MediaKind;
 use caprust_core::project::ProjectState;
 use caprust_core::project_io;
@@ -270,6 +272,22 @@ pub fn definitions() -> Vec<Value> {
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
+            "name": "new_project",
+            "description": "Discard the current project and start a fresh one. The new project is written to `path` (default: the path the current project was loaded from) and becomes the open project immediately. `aspect` is \"WxH\" (16:9, 9:16, 4:5, 1:1, 2:1, 21:9 or any custom ratio); `fps` is one of 24, 25, 29.97, 30, 60. Omitted fields keep the current project's values.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "aspect": { "type": "string", "description": "Aspect ratio as \"WxH\", e.g. \"9:16\"." },
+                    "base_resolution": { "type": "integer", "minimum": 480, "maximum": 2160 },
+                    "fps": { "type": "number", "description": "24, 25, 29.97, 30 or 60." },
+                    "path": { "type": "string", "description": "Project file to write. Defaults to the current project path." }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
             "name": "add_media",
             "description": "Register a file from disk into the project's media library. Kind is inferred from extension unless kind is supplied.",
             "inputSchema": {
@@ -334,6 +352,7 @@ fn annotations_for(name: &str) -> (bool, bool, bool) {
         | "undo"
         | "redo"
         | "save_project"
+        | "new_project"
         | "add_media"
         | "open_project"
         | "set_export_setting"
@@ -387,6 +406,7 @@ pub fn call<'a, 's>(
         "undo" => do_undo(project, undo),
         "redo" => do_redo(project, undo),
         "save_project" => save_project(project, project_path),
+        "new_project" => new_project(args, project, undo, project_path),
         "add_media" => add_media(args, project, undo),
         other => bail!("unknown tool: {other}"),
     }
@@ -1111,6 +1131,116 @@ fn save_project(project: &ProjectState, path: &Path) -> Result<String> {
     Ok(json!({ "ok": true, "path": path.display().to_string() }).to_string())
 }
 
+/// Parse an aspect ratio given as "WxH" (e.g. "16:9"). The known presets
+/// map onto their `AspectRatio` variant; anything else becomes Custom.
+fn parse_aspect(s: &str) -> Result<AspectRatio> {
+    let s = s.trim();
+    let (w, h) = s
+        .split_once(':')
+        .with_context(|| format!("aspect must look like \"16:9\", got {s:?}"))?;
+    let w: u32 = w
+        .trim()
+        .parse()
+        .with_context(|| format!("aspect width must be an integer, got {w:?}"))?;
+    let h: u32 = h
+        .trim()
+        .parse()
+        .with_context(|| format!("aspect height must be an integer, got {h:?}"))?;
+    if w == 0 || h == 0 {
+        bail!("aspect sides must be positive, got {s:?}");
+    }
+    Ok(match (w, h) {
+        (16, 9) => AspectRatio::Landscape16x9,
+        (9, 16) => AspectRatio::Portrait9x16,
+        (4, 5) => AspectRatio::Portrait4x5,
+        (1, 1) => AspectRatio::Square1x1,
+        (2, 1) => AspectRatio::Cinema2x1,
+        (21, 9) => AspectRatio::Widescreen21x9,
+        _ => AspectRatio::Custom(w, h),
+    })
+}
+
+/// Parse an fps value onto the exact-rational `FrameRate` presets.
+fn parse_fps(v: f64) -> Result<FrameRate> {
+    let near = |x: f64| (v - x).abs() < 0.01;
+    if near(24.0) {
+        Ok(FrameRate::FPS24)
+    } else if near(25.0) {
+        Ok(FrameRate::FPS25)
+    } else if near(29.97) {
+        Ok(FrameRate::FPS29_97)
+    } else if near(30.0) {
+        Ok(FrameRate::FPS30)
+    } else if near(60.0) {
+        Ok(FrameRate::FPS60)
+    } else {
+        bail!("unsupported fps {v}; use one of 24, 25, 29.97, 30, 60")
+    }
+}
+
+/// Start a fresh project: reset the state, apply the requested name /
+/// format, write it to disk (so a phone daemon restart finds it) and
+/// clear the undo history, which belonged to the discarded project.
+fn new_project(
+    args: &Value,
+    project: &mut ProjectState,
+    undo: &mut UndoStack,
+    project_path: &Path,
+) -> Result<String> {
+    let name = args
+        .get("name")
+        .and_then(Value::as_str)
+        .context("missing or non-string `name`")?
+        .trim();
+    if name.is_empty() {
+        bail!("`name` is empty");
+    }
+    let aspect = match args.get("aspect").and_then(Value::as_str) {
+        Some(s) => parse_aspect(s)?,
+        None => project.aspect_ratio.clone(),
+    };
+    let base_resolution = match args.get("base_resolution").and_then(Value::as_u64) {
+        Some(v) => u32::try_from(v).context("`base_resolution` does not fit in u32")?,
+        None => project.base_resolution,
+    };
+    let frame_rate = match args.get("fps").and_then(Value::as_f64) {
+        Some(v) => parse_fps(v)?,
+        None => project.frame_rate,
+    };
+    // `path` names the project *file*; without it the current project
+    // path is reused (on the phone daemon that is the pinned file).
+    let file = match args.get("path").and_then(Value::as_str).map(str::trim) {
+        Some(p) if !p.is_empty() => PathBuf::from(p),
+        _ => project_path.to_path_buf(),
+    };
+
+    let mut fresh = ProjectState::default();
+    fresh.name = name.to_string();
+    fresh.aspect_ratio = aspect;
+    fresh.base_resolution = base_resolution;
+    fresh.frame_rate = frame_rate;
+    // The desktop UI keeps the project *folder* here and derives the
+    // file name from it; keep that convention so a desktop session
+    // driven over MCP still saves to the same place on Ctrl+S.
+    if let Some(parent) = file.parent() {
+        fresh.project_path = Some(parent.to_string_lossy().to_string());
+    }
+    fresh.models_mut().merge_missing_defaults();
+    project_io::save_project(&fresh, &file)?;
+
+    *project = fresh;
+    *undo = UndoStack::new();
+    Ok(json!({
+        "ok": true,
+        "path": file.display().to_string(),
+        "name": project.name,
+        "aspect_ratio": format!("{:?}", project.aspect_ratio),
+        "base_resolution": project.base_resolution,
+        "frame_rate": project.frame_rate.label(),
+    })
+    .to_string())
+}
+
 fn add_media(args: &Value, project: &mut ProjectState, undo: &mut UndoStack) -> Result<String> {
     let path = args
         .get("path")
@@ -1185,6 +1315,7 @@ mod tests {
                 "list_recent_projects",
                 "list_tracks",
                 "move_clip",
+                "new_project",
                 "open_project",
                 "preview_frame",
                 "preview_status",
@@ -1269,6 +1400,7 @@ mod tests {
             "undo",
             "redo",
             "save_project",
+            "new_project",
             "add_media",
             "open_project",
             "set_export_setting",
@@ -1954,6 +2086,103 @@ mod tests {
     }
 
     // â”€â”€ session / project switching â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
+    #[test]
+    fn new_project_resets_state_and_writes_the_file() {
+        let (mut p, clip) = project_with_one_clip();
+        let mut u = UndoStack::new();
+        // A mutation first, so the undo stack has something to lose.
+        set_clip_volume(&json!({ "clip_id": clip, "db": -6.0 }), &mut p, &mut u).unwrap();
+        assert!(u.can_undo());
+        let f = std::env::temp_dir().join(format!("caprust_{}.caprust", Uuid::new_v4()));
+        let args = json!({
+            "name": "Phone Edit",
+            "aspect": "9:16",
+            "base_resolution": 1080,
+            "fps": 60,
+            "path": f.to_string_lossy(),
+        });
+        let out = new_project(&args, &mut p, &mut u, Path::new("C:/unused.caprust")).unwrap();
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["ok"], true);
+        assert_eq!(out["name"], "Phone Edit");
+        assert_eq!(out["aspect_ratio"], "Portrait9x16");
+        assert_eq!(out["frame_rate"], "60 fps");
+        // The in-memory project is the fresh one.
+        assert_eq!(p.name, "Phone Edit");
+        assert!(p.clips().is_empty(), "the old clips are gone");
+        assert_eq!(p.aspect_ratio, AspectRatio::Portrait9x16);
+        assert_eq!(p.base_resolution, 1080);
+        assert_eq!(p.frame_rate, FrameRate::FPS60);
+        // And it is on disk, loadable, with the folder convention the
+        // desktop UI keeps in project_path.
+        let loaded = project_io::load_project(&f).unwrap();
+        assert_eq!(loaded.name, "Phone Edit");
+        assert_eq!(
+            p.project_path.as_deref(),
+            f.parent().map(|d| d.to_string_lossy().to_string()).as_deref()
+        );
+        // The undo history of the discarded project is gone too.
+        assert!(!u.can_undo(), "new_project clears the undo stack");
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn new_project_without_path_reuses_the_current_project_path() {
+        let mut p = empty_project();
+        p.name = "Old".into();
+        let mut u = UndoStack::new();
+        let f = std::env::temp_dir().join(format!("caprust_{}.caprust", Uuid::new_v4()));
+        std::fs::write(&f, b"{}").unwrap();
+        let out = new_project(&json!({ "name": "Reused" }), &mut p, &mut u, &f).unwrap();
+        let out: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(out["path"].as_str().unwrap(), f.to_string_lossy());
+        assert_eq!(p.name, "Reused");
+        // Format fields were omitted, so the old project's values stay.
+        assert_eq!(p.base_resolution, empty_project().base_resolution);
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn new_project_rejects_bad_input() {
+        let mut p = empty_project();
+        let mut u = UndoStack::new();
+        let f = std::env::temp_dir().join(format!("caprust_{}.caprust", Uuid::new_v4()));
+        assert!(new_project(&json!({ "name": "   " }), &mut p, &mut u, &f).is_err());
+        assert!(new_project(&json!({}), &mut p, &mut u, &f).is_err());
+        assert!(
+            new_project(&json!({ "name": "x", "aspect": "wide" }), &mut p, &mut u, &f).is_err()
+        );
+        assert!(
+            new_project(&json!({ "name": "x", "aspect": "0:9" }), &mut p, &mut u, &f).is_err()
+        );
+        assert!(new_project(&json!({ "name": "x", "fps": 144 }), &mut p, &mut u, &f).is_err());
+        // None of the failures touched the open project or wrote a file.
+        assert_eq!(p.name, "Untitled");
+        assert!(!f.exists());
+    }
+
+    #[test]
+    fn parse_aspect_maps_presets_and_custom() {
+        assert_eq!(parse_aspect("16:9").unwrap(), AspectRatio::Landscape16x9);
+        assert_eq!(parse_aspect("9:16").unwrap(), AspectRatio::Portrait9x16);
+        assert_eq!(parse_aspect("4:5").unwrap(), AspectRatio::Portrait4x5);
+        assert_eq!(parse_aspect("1:1").unwrap(), AspectRatio::Square1x1);
+        assert_eq!(parse_aspect("2:1").unwrap(), AspectRatio::Cinema2x1);
+        assert_eq!(parse_aspect("21:9").unwrap(), AspectRatio::Widescreen21x9);
+        assert_eq!(parse_aspect("3:4").unwrap(), AspectRatio::Custom(3, 4));
+        assert!(parse_aspect("banana").is_err());
+    }
+
+    #[test]
+    fn parse_fps_accepts_the_known_rates() {
+        assert_eq!(parse_fps(30.0).unwrap(), FrameRate::FPS30);
+        assert_eq!(parse_fps(29.97).unwrap(), FrameRate::FPS29_97);
+        assert_eq!(parse_fps(24.0).unwrap(), FrameRate::FPS24);
+        assert_eq!(parse_fps(25.0).unwrap(), FrameRate::FPS25);
+        assert_eq!(parse_fps(60.0).unwrap(), FrameRate::FPS60);
+        assert!(parse_fps(23.976).is_err());
+    }
 
     /// Stand-in for the running app.
     struct FakeSession {

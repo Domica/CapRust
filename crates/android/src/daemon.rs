@@ -171,11 +171,35 @@ pub struct Daemon {
     token: String,
 }
 
+/// The project a phone starts with when there is no saved one: empty,
+/// portrait-first, since the editor is built for vertical video.
+fn fresh_phone_project() -> ProjectState {
+    let mut project = ProjectState::default();
+    project.aspect_ratio = caprust_core::aspect_ratio::AspectRatio::Portrait9x16;
+    project
+}
+
 impl Daemon {
     pub fn new(config: DaemonConfig) -> Result<Self> {
-        let mut project = ProjectState::default();
-        project.aspect_ratio = caprust_core::aspect_ratio::AspectRatio::Portrait9x16;
-        let project = project;
+        // The phone edits one pinned project, and that project survives
+        // app restarts through this file: load it when it is there. A
+        // missing file starts empty (the first `new_project` call
+        // writes it); a corrupt one must not take the daemon down, so it
+        // starts empty too, with a warning in the log.
+        let project = if config.project_path.exists() {
+            match caprust_core::project_io::load_project(&config.project_path) {
+                Ok(p) => p,
+                Err(e) => {
+                    tracing::warn!(
+                        "could not load {}: {e:#}; starting with an empty project",
+                        config.project_path.display()
+                    );
+                    fresh_phone_project()
+                }
+            }
+        } else {
+            fresh_phone_project()
+        };
         let token = uuid::Uuid::new_v4().to_string();
         let mut server = Server::new();
         server.load_token(Some(token.clone()));
