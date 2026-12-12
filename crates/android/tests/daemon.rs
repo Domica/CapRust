@@ -333,5 +333,8 @@ fn the_daemon_starts_empty_when_there_is_no_project_file() {
     let summary = c.result_json("get_project_summary", json!({}));
     assert_eq!(summary["clip_count"], 0, "{summary:?}");
     assert_eq!(summary["aspect_ratio"], "Portrait9x16", "{summary:?}");
-    assert!(!dir.join("project.caprust").exists(), "nothing is written until new_project");
+    assert!(
+        !dir.join("project.caprust").exists(),
+        "nothing is written until new_project"
+    );
 }

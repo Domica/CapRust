@@ -2120,7 +2120,9 @@ mod tests {
         assert_eq!(loaded.name, "Phone Edit");
         assert_eq!(
             p.project_path.as_deref(),
-            f.parent().map(|d| d.to_string_lossy().to_string()).as_deref()
+            f.parent()
+                .map(|d| d.to_string_lossy().to_string())
+                .as_deref()
         );
         // The undo history of the discarded project is gone too.
         assert!(!u.can_undo(), "new_project clears the undo stack");
@@ -2150,12 +2152,14 @@ mod tests {
         let f = std::env::temp_dir().join(format!("caprust_{}.caprust", Uuid::new_v4()));
         assert!(new_project(&json!({ "name": "   " }), &mut p, &mut u, &f).is_err());
         assert!(new_project(&json!({}), &mut p, &mut u, &f).is_err());
-        assert!(
-            new_project(&json!({ "name": "x", "aspect": "wide" }), &mut p, &mut u, &f).is_err()
-        );
-        assert!(
-            new_project(&json!({ "name": "x", "aspect": "0:9" }), &mut p, &mut u, &f).is_err()
-        );
+        assert!(new_project(
+            &json!({ "name": "x", "aspect": "wide" }),
+            &mut p,
+            &mut u,
+            &f
+        )
+        .is_err());
+        assert!(new_project(&json!({ "name": "x", "aspect": "0:9" }), &mut p, &mut u, &f).is_err());
         assert!(new_project(&json!({ "name": "x", "fps": 144 }), &mut p, &mut u, &f).is_err());
         // None of the failures touched the open project or wrote a file.
         assert_eq!(p.name, "Untitled");

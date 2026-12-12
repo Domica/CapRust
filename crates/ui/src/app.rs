@@ -7497,9 +7497,7 @@ impl CapRustApp {
                         ui.label(
                             egui::RichText::new(format!(
                                 "{} → {} ({})",
-                                info.current_version,
-                                info.latest_version,
-                                info.download_variant
+                                info.current_version, info.latest_version, info.download_variant
                             ))
                             .small()
                             .color(egui::Color32::from_gray(200)),
