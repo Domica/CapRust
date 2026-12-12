@@ -265,7 +265,7 @@ class EditorActivity : Activity() {
                     // which are not real paths and which the engine
                     // cannot open. Say so instead of silently doing
                     // nothing or storing a broken path.
-                    Toast.makeText(this, getString(R.string.editor_no_saf), Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@EditorActivity, getString(R.string.editor_no_saf), Toast.LENGTH_LONG).show()
                 }
             },
             LinearLayout.LayoutParams(dp(96), dp(48)),
@@ -740,11 +740,11 @@ class EditorActivity : Activity() {
     }
 
     /** Call a tool; toast on error, then run [after] either way. */
-    private fun engineCall(name: String, args: JSONObject = JSONObject(), after: (Boolean, String) -> Unit = { _, _ -> }) {
+    private fun engineCall(name: String, args: JSONObject = JSONObject(), after: () -> Unit = {}) {
         client.call(name, args) { ok, text ->
             runOnUiThread {
                 if (!ok) Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-                after(ok, text)
+                after()
             }
         }
     }
