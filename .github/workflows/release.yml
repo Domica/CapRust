@@ -94,6 +94,16 @@ jobs:
             Compress-Archive -Path "installer\staging\$($var.exeName)" -DestinationPath "release\caprust-$v-windows$($var.setupSuffix).zip" -CompressionLevel Optimal
             Write-Host "  $($var.name): EXE + installer + zip ready"
           }
+          # The GPU plugin binaries are the same variant EXEs: main.rs runs
+          # in --gpu-plugin mode when the flag is passed, and
+          # gpu_plugin::install() downloads caprust-gpu-win64-<provider>-v<v>.zip
+          # from this release. Without these assets that Settings button 404s.
+          # (Zip entry must be named caprust-gpu-<provider>.exe, hence the copy.)
+          New-Item -ItemType Directory -Force -Path gpu-staging | Out-Null
+          Copy-Item "installer\staging\caprust-app-cuda.exe" "gpu-staging\caprust-gpu-cuda.exe" -Force
+          Copy-Item "installer\staging\caprust-app-directml.exe" "gpu-staging\caprust-gpu-directml.exe" -Force
+          Compress-Archive -Path "gpu-staging\caprust-gpu-cuda.exe" -DestinationPath "release\caprust-gpu-win64-cuda-v$v.zip" -Force
+          Compress-Archive -Path "gpu-staging\caprust-gpu-directml.exe" -DestinationPath "release\caprust-gpu-win64-directml-v$v.zip" -Force
           Get-ChildItem release | ForEach-Object { Write-Host ("  " + $_.Name + "  " + $_.Length) }
 
       - name: Upload the unsigned release files

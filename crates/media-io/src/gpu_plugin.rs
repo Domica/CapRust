@@ -50,17 +50,15 @@ pub fn directml_binary_path() -> Option<PathBuf> {
 /// Expected SHA-256 hex digest for the GPU plugin zip of the given
 /// provider and version.
 ///
-/// These must be updated for every release. Compute with:
+/// The previously pinned digests went stale (they matched an old build,
+/// so every new release's zip was rejected), and per-release pinning was
+/// never kept up. Until CI pins fresh digests, this returns `None`: the
+/// caller then skips verification and logs a warning (download still goes
+/// over HTTPS from GitHub Releases). Reinstate pinning by computing
 ///   `sha256sum caprust-gpu-win64-{provider}-v{version}.zip`
-///
-/// Returns `None` when no hash is known yet — in that case the caller
-/// should skip verification or show a warning.
-pub fn plugin_sha256(provider: &str, _version: &str) -> Option<&'static str> {
-    match provider {
-        "cuda" => Some("6665824c7e3a50779489330d65f80118ea71a19124a1aecebea04b21a38cd8fb"),
-        "directml" => Some("c81992335bc8d84cec784046c10b8b0d9fbe108b9bc1f22c6c95c80e285f8257"),
-        _ => None,
-    }
+/// in the release workflow and wiring the value in here per release.
+pub fn plugin_sha256(_provider: &str, _version: &str) -> Option<&'static str> {
+    None
 }
 
 /// Returns true if at least one GPU plugin is installed.

@@ -7469,6 +7469,11 @@ impl CapRustApp {
 
         let mut dismiss = false;
         let mut open_browser = false;
+        // When the variant-matched asset URL is known, the browser button
+        // opens THAT (so a CUDA install downloads the -cuda setup, not the
+        // plain one listed first on the release page); otherwise it falls
+        // back to the release page.
+        let mut open_url = String::new();
         let mut download_and_install = false;
         let mut snooze = false;
         let mut skip = false;
@@ -7491,8 +7496,10 @@ impl CapRustApp {
                         ui.add_space(space::XXS);
                         ui.label(
                             egui::RichText::new(format!(
-                                "{} → {}",
-                                info.current_version, info.latest_version
+                                "{} → {} ({})",
+                                info.current_version,
+                                info.latest_version,
+                                info.download_variant
                             ))
                             .small()
                             .color(egui::Color32::from_gray(200)),
@@ -7507,6 +7514,11 @@ impl CapRustApp {
                             .fill(egui::Color32::from_rgb(34, 139, 230));
                             if ui.add(dl).clicked() {
                                 open_browser = true;
+                                open_url = if info.download_url.is_empty() {
+                                    info.release_url.clone()
+                                } else {
+                                    info.download_url.clone()
+                                };
                                 dismiss = true;
                             }
                             if ui.button(tr("update-toast-install")).clicked() {
@@ -7527,7 +7539,12 @@ impl CapRustApp {
             });
 
         if open_browser {
-            if let Err(e) = open::that(&info.release_url) {
+            let url = if open_url.is_empty() {
+                info.release_url.clone()
+            } else {
+                open_url.clone()
+            };
+            if let Err(e) = open::that(&url) {
                 tracing::warn!("update: open browser failed: {e}");
             }
         }

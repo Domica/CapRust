@@ -4,6 +4,13 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- **Update toast "Download" button ignored the build variant.** The primary button opened the generic release page in the browser, where the plain setup is listed first — so a CUDA install "updated" to the standard build. It now opens the variant-matched asset URL (`CapRust-<v>-win64-setup-cuda.exe` etc., picked by `BuildVariant::detect()` from the running EXE name and verified against the live GitHub API), falling back to the release page only when no asset URL exists. The toast also shows the variant (`0.9.39 → 0.9.40 (cuda)`). The "Download and install" path already used the matched URL.
+- **GPU plugin zips were never shipped with releases.** `gpu_plugin::install()` downloads `caprust-gpu-win64-<provider>-v<v>.zip` from the release, but no release ever contained it (only nightly artifacts), so the Settings → GPU "Download" button on the standard build always 404'd. `release.yml` now packs the already-built variant EXEs (they run in `--gpu-plugin` mode) as `caprust-gpu-win64-cuda-v<v>.zip` / `caprust-gpu-win64-directml-v<v>.zip` and publishes them with the release. The stale hardcoded SHA-256 pins in `plugin_sha256()` (they matched an old build and would reject every new zip) now return `None` — verification is skipped with a logged warning until CI pins fresh digests.
+
+### Clarification (no bug)
+- The `-cuda`/`-directml` **setup EXEs are ~14 MB because Inno Setup lzma2-compresses**; the actual binary inside is ~50 MB (measured: `caprust-app-cuda.exe` 51,964,416 B in v0.9.40 vs 51,909,120 B in v0.9.35 — unchanged; standard `caprust-app.exe` 27,966,976 B). ONNX Runtime is statically linked into the variant EXEs (no `onnxruntime.dll` import), so GPU support is real and self-contained; Settings shows it via `has_builtin_cuda()` + a runtime `auto_detect()` that builds an ort session with the CUDA/DirectML provider.
+
 ## [0.9.40] - 2026-12-12
 
 ### Added
