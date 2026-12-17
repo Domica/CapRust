@@ -45,7 +45,7 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 tokio = { version = "1", features = ["full"] }
 ureq = { version = "2", default-features = false, features = ["tls"] }
 open = "5"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 tar = "0.4"
 flate2 = "1"
 blake3 = "1"

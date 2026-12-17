@@ -26,20 +26,23 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 pub fn definitions() -> Vec<Value> {
-    let mut defs = vec![
+    let defs = vec![
         // â”€â”€ read-only â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         json!({
             "name": "get_project_summary",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "Return project name, dimensions, frame rate, total duration, and counts.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "list_tracks",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "List all tracks with index, kind, name, and header chips.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "list_clips",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "List clips. Optional track_index filters to a single track.",
             "inputSchema": {
                 "type": "object",
@@ -49,12 +52,14 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "list_media",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "List media library items.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         // â”€â”€ mutating â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
         json!({
             "name": "move_clip",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Move a clip to a new start time (and optionally a new track).",
             "inputSchema": {
                 "type": "object",
@@ -69,6 +74,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "split_clip",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Split a clip at an absolute timeline position.",
             "inputSchema": {
                 "type": "object",
@@ -82,6 +88,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "remove_effect",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Remove one applied effect or filter from a clip, by the same id `apply_preset` used to add it. `list_clips` reports the applied ids.",
             "inputSchema": {
                 "type": "object",
@@ -95,6 +102,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "set_transition",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Set or clear the in/out transition on a clip. transition_id=null clears. Pass `duration_ms` to also change the transition length; it is ignored when clearing. Effective length is clamped to half of either neighbouring clip, so a request above that returns the clamped value.",
             "inputSchema": {
                 "type": "object",
@@ -111,6 +119,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "set_clip_volume",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Set static volume in dB (-60.0 .. 20.0).",
             "inputSchema": {
                 "type": "object",
@@ -124,6 +133,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "set_clip_speed",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Set playback speed (0.1 .. 100.0). 1.0 is normal.",
             "inputSchema": {
                 "type": "object",
@@ -137,6 +147,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "set_clip_fade",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Set audio fade in/out durations in ms. At least one must be supplied.",
             "inputSchema": {
                 "type": "object",
@@ -151,6 +162,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "add_clip_to_timeline",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Insert a clip from the media library onto a track at a given time.",
             "inputSchema": {
                 "type": "object",
@@ -165,6 +177,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "preview_transport",
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false },
             "description": "Drive the preview: `play`, `pause`, `toggle`, or `seek` to `at_ms`. Seeks are clamped to the project duration.",
             "inputSchema": {
                 "type": "object",
@@ -179,16 +192,19 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "preview_status",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "Whether the preview is playing and where its playhead is, in milliseconds.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "export_settings",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "The export settings the computer will use, each with the accepted values. Change one with `set_export_setting`.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "set_export_setting",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Change one export setting, using a value from `export_settings`.",
             "inputSchema": {
                 "type": "object",
@@ -199,6 +215,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "preview_frame",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "The current preview frame as base64 JPEG. Returns `frame: null` before the first frame has decoded, which is normal. `width` caps the longest side; 320 is a sensible default for a phone.",
             "inputSchema": {
                 "type": "object",
@@ -208,6 +225,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "start_export",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Start an export of the open project to `destination`. Returns as soon as it is accepted; poll `export_status` for progress.",
             "inputSchema": {
                 "type": "object",
@@ -218,16 +236,19 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "export_status",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "Export progress as `progress` (0..1) and `destination`, plus whether anything has started.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "list_recent_projects",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "List recently opened projects, newest first. Each entry carries the `path` that `open_project` expects.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "open_project",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Switch the running CapRust session to another project. Undo history and open media are not carried over.",
             "inputSchema": {
                 "type": "object",
@@ -238,11 +259,13 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "list_assets",
+            "annotations": { "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false },
             "description": "List the ids of the transition, effect and filter presets that can be applied to a clip. Returns three arrays under `transitions`, `effects` and `filters`.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "apply_preset",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Apply a transition, effect or filter preset to a clip. `preset_id` \"none\" clears a transition or filter. Effects are added; there is no \"none\" effect.",
             "inputSchema": {
                 "type": "object",
@@ -258,21 +281,25 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "undo",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Undo the last mutating operation.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "redo",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Redo the last undone operation.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "save_project",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Save the project to the path it was loaded from.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }),
         json!({
             "name": "new_project",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Discard the current project and start a fresh one. The new project is written to `path` (default: the path the current project was loaded from) and becomes the open project immediately. `aspect` is \"WxH\" (16:9, 9:16, 4:5, 1:1, 2:1, 21:9 or any custom ratio); `fps` is one of 24, 25, 29.97, 30, 60. Omitted fields keep the current project's values.",
             "inputSchema": {
                 "type": "object",
@@ -289,6 +316,7 @@ pub fn definitions() -> Vec<Value> {
         }),
         json!({
             "name": "add_media",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Register a file from disk into the project's media library. Kind is inferred from extension unless kind is supplied.",
             "inputSchema": {
                 "type": "object",
@@ -301,21 +329,26 @@ pub fn definitions() -> Vec<Value> {
             }
         }),
     ];
-    // MCP tool annotations. The OpenAI tool directory and m8ven.ai reject a
-    // tools/list response in which any tool lacks any of the four hint
-    // booleans, so attach them here for every tool. A name missing from
-    // `annotations_for` panics instead of shipping an incomplete listing.
-    for def in &mut defs {
+    // Every tool declares its four hints literally in its definition above:
+    // m8ven.ai reads the source statically (it could not run the server) and
+    // a dynamic attachment here is invisible to that check. `annotations_for`
+    // stays as the single source of truth and this loop guards against drift.
+    for def in &defs {
         let name = def["name"]
             .as_str()
             .expect("tool definition without a name");
         let (read_only, destructive, idempotent) = annotations_for(name);
-        def["annotations"] = json!({
-            "readOnlyHint": read_only,
-            "destructiveHint": destructive,
-            "idempotentHint": idempotent,
-            "openWorldHint": false,
-        });
+        let ann = &def["annotations"];
+        assert_eq!(ann["readOnlyHint"], read_only, "{name}: readOnlyHint drift");
+        assert_eq!(
+            ann["destructiveHint"], destructive,
+            "{name}: destructiveHint drift"
+        );
+        assert_eq!(
+            ann["idempotentHint"], idempotent,
+            "{name}: idempotentHint drift"
+        );
+        assert_eq!(ann["openWorldHint"], false, "{name}: openWorldHint drift");
     }
     defs
 }

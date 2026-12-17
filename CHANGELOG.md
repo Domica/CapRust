@@ -4,6 +4,10 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- **M8ven grade dropped to D (from B) for two verifiable findings.** (1) `zip` 2.4.2 is flagged with one critical (GHSA-m665-v7pm-7grj, patched 9.0.5), one high (GHSA-q7v9-x93c-xqv3, patched 9.0.0) and three low advisories. The workspace dependency is now `zip` 9.9.0 with the pure-Rust `deflate-flate2-zlib-rs` backend, and `caprust-core` uses the workspace pin instead of its own `version = "2"`; only 9.9.0 remains in `Cargo.lock`. Both extraction call sites are unchanged and covered by existing tests (core 310, media-io 207). (2) All four tool hints were emitted only by a post-processing loop in `tools::definitions()`, which M8ven's static source reader could not see (it reports 28/28 tools missing hints). Each of the 28 tool definitions now declares `readOnlyHint`/`destructiveHint`/`idempotentHint`/`openWorldHint` literally in the source; `annotations_for` remains as a drift guard with assertions. MCP 119/119, android daemon 4/4, `cargo check --workspace` and `cargo fmt --check` pass.
+- Note: M8ven also reports it could not run the server for live verification (`Live reading: We tried to run this server and could not`); that is a limitation of its checker, not a code finding, and the grade still rests on static analysis.
+
 ## [0.9.41] - 2026-12-12
 
 ### Fixed

@@ -20,4 +20,4 @@ lzma-rs = "0.3.0"
 tar.workspace = true
 
 [dependencies.zip]
-version = "2"
+workspace = true
