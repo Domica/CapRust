@@ -4,6 +4,88 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Proposed features (agenda 2026-12-18) — NOT started
+
+None of these has code yet. Do not start without the user's go-ahead.
+
+### 1. Decorative frames (full-canvas overlays) — proposed first
+
+CapCut/Canva-style phone/story frames: a transparent-centre PNG covering the
+whole picture (the "clipart" idea from the user). CapRust already generates a
+sticker library (`crates/core/src/stickers.rs`, `crates/app/assets/gen_stickers.py`,
+RGBA PNGs composited via ffmpeg `overlay`), but **a frame cannot be just another
+sticker**: `OverlayPlacement` deliberately caps a sticker at 60 % of the frame
+(`FIT = 0.60` in `probe_limit`, `crates/core/src/clip.rs:623-631`, and
+`max_scale`), because `x`/`y` are fractions of the sticker's *travel* — at
+full-frame size travel is zero and the centre has no solution.
+
+MVP steps:
+1. Distinct full-frame overlay placement in core (x/y ignored); keep the
+   existing sticker geometry untouched — several tests depend on the 60 % cap.
+2. Generate aspect-correct PNGs (9:16, 16:9, 1:1), transparent centre, in
+   `gen_stickers.py` under a `frames` category.
+3. Asset browser "Frames" tab (reuse `show_stickers_tab`); hide move/rotate in
+   clip properties, keep duration/opacity.
+4. Preview + export: overlay at (0,0), full size, no rotation/trajectory;
+   check the letterbox branch in `crates/media-io/src/export_graph.rs:518`.
+5. Geometry/project-serialisation/filtergraph tests; optional `add_frame` MCP tool.
+
+### 2. Safe-zone guides for 9:16 social platforms
+
+Zero hits in the code today. Overlay guides (title/caption safe areas) for
+Reels/TikTok/Shorts. Small job; good follow-up to frames.
+
+### 3. Auto-cut on silence
+
+`crates/core/src/beat.rs` already finds silence/low-transient windows for the
+beat grid, but there is no automatic cut/removal of silent stretches. Needs a
+policy (threshold, min padding, undo command) before coding.
+
+### 4. Bezier keyframe curves
+
+`EaseCurve` (`clip.rs:427`) has linear/ease-in/ease-out/ease-in-out only; no
+draggable Bezier curve editor. Larger UI job.
+
+### 5. Verify auto-ducking semantics (user request 2026-12-18)
+
+Expected: selecting "auto duck against an audio clip" on a video clip lowers
+the **video clip's own audio** while the chosen audio clip is heard. Audit the
+UI candidate list, `duck_against` model, timeline zones, preview and export
+filtergraph; report findings before changing code.
+
+Audit result (2026-12-18): export semantics are correct — the clip carrying
+`duck_against` is the *main* input of `sidechaincompress` and the selected
+control stays at full level (`export_graph.rs:1441-1540`, tests at 7170).
+Two real gaps found, NOT fixed yet:
+
+1. `ProjectState::audio_render_hash()` (`crates/core/src/project.rs:677-705`)
+   hashes `duck_against` but **not** `duck_reduction_db`. `render_hash()` has
+   both. Changing only the reduction slider does not invalidate the preview
+   PCM cache, so preview keeps the old duck amount while export uses the new
+   one. Fix: hash `duck_reduction_db.to_bits()` and add a regression test
+   (same shape as the existing audio-effect-hash test).
+2. UI candidate list (`clip_properties.rs:2396`) deliberately does not filter
+   by track, but `plan_from_project` skips clips on muted tracks
+   (`export_graph.rs:4220`). A control clip on a muted track can be selected
+   and silently does nothing; `compute_duck_zones` also returns no zone there.
+   Fix: either exclude muted-track clips from the candidate list or show a
+   hint. Requires a user decision.
+
+Clarify semantics for the user: ducking attenuates (default -12 dB, slider
+-40..-1), it does not fully mute. For "only the audio clip is heard", use
+SeparateAudioCommand (`audio_detached = true`) instead.
+
+### Pending decisions (already discussed, not in this plan)
+
+- Whisper GPU variant (CUDA only in `-cuda` build, CPU fallback elsewhere).
+- `#39` Real-ESRGAN — parked (CPU ~100x too slow).
+- `#81` Google Photos local folder watch — not started.
+- `#78` SignPath code signing — external approval/token.
+- GHOST face swap — only if a different *speaking* person is needed
+  (see the section above).
+
+---
+
 ## 🎭 Replace face on AI-generated clips (Minimax H3)
 
 **Problem:** H3 ignores identity prompts — generated people keep changing face even with a correct prompt. User wants to swap the face on an AI clip with an AI-generated reference image.
