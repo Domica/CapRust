@@ -25,10 +25,11 @@ pub enum AssetTab {
     Plugins,
     Sfx,
     Stickers,
+    Frames,
 }
 
 impl AssetTab {
-    pub fn all() -> [Self; 9] {
+    pub fn all() -> [Self; 10] {
         [
             Self::Media,
             Self::Transitions,
@@ -39,6 +40,7 @@ impl AssetTab {
             Self::Plugins,
             Self::Sfx,
             Self::Stickers,
+            Self::Frames,
         ]
     }
     pub fn label(&self) -> &'static str {
@@ -52,6 +54,7 @@ impl AssetTab {
             Self::Plugins => "asset-tab-plugins",
             Self::Sfx => "asset-tab-sfx",
             Self::Stickers => "asset-tab-stickers",
+            Self::Frames => "asset-tab-frames",
         }
     }
     pub fn icon(&self) -> &'static str {
@@ -65,6 +68,7 @@ impl AssetTab {
             Self::Templates => "🧩",
             Self::Sfx => "🔊",
             Self::Stickers => ph::STICKER,
+            Self::Frames => "🖼",
         }
     }
     pub fn id(&self) -> &'static str {
@@ -78,6 +82,7 @@ impl AssetTab {
             Self::Plugins => "plugins",
             Self::Sfx => "sfx",
             Self::Stickers => "stickers",
+            Self::Frames => "frames",
         }
     }
     pub fn from_id(id: &str) -> Option<Self> {
@@ -91,6 +96,7 @@ impl AssetTab {
             "plugins" => Self::Plugins,
             "sfx" => Self::Sfx,
             "stickers" => Self::Stickers,
+            "frames" => Self::Frames,
             _ => return None,
         })
     }
@@ -217,6 +223,8 @@ pub struct AssetBrowserState {
     /// Selected tab layout mode (NoFilter/Filtered).
     pub tab_layout: TabLayout,
     pub plugin_browser: crate::panels::plugin_browser::PluginBrowserState,
+    /// Frames tab: search text (matches frame name).
+    pub frame_search: String,
     /// Stickers tab: search text (matches name + category).
     pub sticker_search: String,
     /// Stickers tab: selected category ("all" = no filter).
@@ -248,6 +256,7 @@ impl AssetBrowserState {
             sidebar_width: 104.0,
             tab_layout: TabLayout::default(),
             plugin_browser: Default::default(),
+            frame_search: String::new(),
             sticker_search: String::new(),
             sticker_cat: "all".to_string(),
             sticker_tex: Default::default(),
@@ -1397,6 +1406,9 @@ pub struct AssetBrowserOutput {
     /// Sticker the user picked. app.rs materialises the PNG and drops it
     /// on the timeline as an overlay clip.
     pub sticker_clicked: Option<String>,
+    /// Full-canvas frame the user picked. app.rs materialises the PNG
+    /// and drops it on the overlay lane with a full_frame placement.
+    pub frame_clicked: Option<String>,
     /// SFX entry id the user asked to download. app.rs spawns the
     /// background download; the row shows progress via
     /// `AssetBrowserState::sfx_downloading`.
@@ -1563,8 +1575,78 @@ pub fn render_tab_content(
         AssetTab::Stickers => {
             show_stickers_tab(ui, state, &mut out);
         }
+        AssetTab::Frames => {
+            show_frames_tab(ui, state, &mut out);
+        }
     }
     out
+}
+
+/// Frames tab: aspect-correct border PNGs that cover the whole picture.
+/// A frame is not a sticker with a bigger scale: stickers keep their
+/// travel-based geometry, frames have none. Clicking one drops a
+/// full-frame overlay clip onto the overlay lane at the playhead.
+fn show_frames_tab(ui: &mut Ui, state: &mut AssetBrowserState, out: &mut AssetBrowserOutput) {
+    ui.label(RichText::new(tr("asset-tab-frames")).strong());
+    ui.add_space(4.0);
+
+    ui.horizontal(|ui| {
+        ui.label(tr("asset-frames-search"));
+        ui.add(
+            egui::TextEdit::singleline(&mut state.frame_search)
+                .desired_width(140.0)
+                .hint_text(tr("asset-frames-search-hint")),
+        );
+    });
+    ui.separator();
+
+    let q = state.frame_search.to_lowercase();
+    let size = state.card_size.px();
+    egui::ScrollArea::vertical()
+        .id_salt("frame_grid")
+        .show(ui, |ui| {
+            egui::Grid::new("frame_grid_inner")
+                .spacing([8.0, 8.0])
+                .show(ui, |ui| {
+                    let mut col = 0usize;
+                    for entry in caprust_core::frames::CATALOG {
+                        if !q.is_empty() && !entry.name.to_lowercase().contains(&q) {
+                            continue;
+                        }
+                        let mut card: Option<egui::Response> = None;
+                        ui.vertical(|ui| {
+                            if let Some(tex) = sticker_texture(ui, state, entry.id, entry.png) {
+                                let (pw, ph) =
+                                    caprust_core::frames::size(entry.id).unwrap_or((1, 1));
+                                let longest = pw.max(ph) as f32;
+                                let target = egui::vec2(
+                                    size * pw as f32 / longest,
+                                    size * ph as f32 / longest,
+                                );
+                                let img = egui::Image::new(&tex)
+                                    .fit_to_exact_size(target)
+                                    .sense(egui::Sense::click());
+                                card = Some(ui.add(img));
+                            } else {
+                                ui.allocate_space(egui::vec2(size, size));
+                            }
+                            ui.small(entry.name);
+                        });
+                        if let Some(r) = card {
+                            if r.clicked() {
+                                out.frame_clicked = Some(entry.id.to_string());
+                            }
+                            if r.hovered() {
+                                r.on_hover_text(entry.name);
+                            }
+                        }
+                        col += 1;
+                        if col.is_multiple_of(4) {
+                            ui.end_row();
+                        }
+                    }
+                });
+        });
 }
 
 /// Stickers tab: the 108 built-ins, filterable, click to place.

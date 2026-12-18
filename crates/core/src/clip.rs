@@ -851,6 +851,13 @@ pub struct OverlayPlacement {
     /// Preset id from the sticker animation list. `None` = static.
     #[serde(default)]
     pub animation: Option<String>,
+    /// A decorative full-canvas frame, not a small mark. The PNG is
+    /// aspect-matched to the project and covers the whole picture at
+    /// (0,0), so `x`, `y`, `scale`, `rotation` and trajectories do not
+    /// apply. Old projects deserialize with `false` and keep the
+    /// sticker geometry exactly as before.
+    #[serde(default)]
+    pub full_frame: bool,
 }
 
 impl OverlayPlacement {
@@ -892,6 +899,11 @@ impl OverlayPlacement {
     /// re-solved against the centre the un-turned box had. Turning a
     /// sticker is not supposed to move it.
     pub fn frame_box_at(&self, frame_aspect: f32, extra_degrees: f32) -> (f32, f32, f32, f32) {
+        // A frame has no travel: the picture is the frame. Solving x/y
+        // against `1 - w` would divide by zero, so it never gets there.
+        if self.full_frame {
+            return (0.0, 0.0, 1.0, 1.0);
+        }
         let (w0, h0) = self.sized(0.0, frame_aspect);
         let cx = (1.0 - w0) * self.x + w0 / 2.0;
         let cy = (1.0 - h0) * self.y + h0 / 2.0;
@@ -908,6 +920,9 @@ impl OverlayPlacement {
     /// the pointer is still on the handle: the angle in the box being
     /// drawn is not yet the angle in the model.
     pub fn sized(&self, extra_degrees: f32, frame_aspect: f32) -> (f32, f32) {
+        if self.full_frame {
+            return (1.0, 1.0);
+        }
         let frame_aspect = frame_aspect.max(1e-6);
         // The sticker is measured in pixels first, because that is the
         // space the rotation happens in. Height is fixed by `scale`;
@@ -946,6 +961,9 @@ impl OverlayPlacement {
     /// may occupy at most 60% of the frame on each axis -- which is also
     /// about as large as a sticker wants to be.
     pub fn max_scale(&self, frame_aspect: f32) -> f32 {
+        if self.full_frame {
+            return 1.0;
+        }
         const FIT: f32 = 0.60;
         let fa = frame_aspect.max(1e-6);
         let a = self.rotation.to_radians();
@@ -965,6 +983,9 @@ impl OverlayPlacement {
     /// travel fractions, so anything that moves between the two needs
     /// this.
     pub fn centre(&self, frame_aspect: f32) -> (f32, f32) {
+        if self.full_frame {
+            return (0.5, 0.5);
+        }
         let (w, h) = self.sized(0.0, frame_aspect);
         ((1.0 - w) * self.x + w / 2.0, (1.0 - h) * self.y + h / 2.0)
     }
@@ -1016,6 +1037,22 @@ impl OverlayPlacement {
             aspect,
             rotation,
             animation: None,
+            full_frame: false,
+        }
+    }
+
+    /// A decorative frame: full canvas, no position or rotation.
+    /// `aspect` comes from the PNG and must match the project's frame
+    /// aspect; the export scales it to the exact output size.
+    pub fn default_frame(aspect: f32) -> Self {
+        Self {
+            scale: 1.0,
+            x: 0.5,
+            y: 0.5,
+            aspect,
+            rotation: 0.0,
+            animation: None,
+            full_frame: true,
         }
     }
 
@@ -1030,6 +1067,7 @@ impl OverlayPlacement {
             aspect: default_aspect(),
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         }
     }
 }
@@ -1907,6 +1945,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
         let (left, top, w, h) = place.frame_box(FRAME_ASPECT);
 
@@ -1951,6 +1990,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
 
         let (l, t, w, h) = base.frame_box(FRAME_ASPECT);
@@ -2055,6 +2095,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
         let (l, t, w, h) = start.frame_box(FRAME_ASPECT);
         let moved = OverlayPlacement::at_centre(
@@ -2110,6 +2151,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: deg,
             animation: None,
+            full_frame: false,
         };
 
         for deg in [0.0f32, 30.0, 45.0, 90.0, 180.0] {
@@ -2173,6 +2215,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: 10.0,
             animation: None,
+            full_frame: false,
         };
         let a = 16.0 / 9.0;
         assert_eq!(p.frame_box_at(a, 0.0), p.frame_box(a));
@@ -2286,6 +2329,7 @@ mod cue_window_tests {
                         aspect,
                         rotation: deg,
                         animation: None,
+                        full_frame: false,
                     };
                     let max = place.max_scale(fa);
                     // At the limit the box has to fit, with a little
@@ -2336,6 +2380,7 @@ mod cue_window_tests {
                     aspect: 1.0,
                     rotation: deg,
                     animation: None,
+                    full_frame: false,
                 };
                 let max = want.max_scale(fa);
 
@@ -2371,6 +2416,7 @@ mod cue_window_tests {
             aspect: 1.0,
             rotation: 11.48,
             animation: None,
+            full_frame: false,
         };
         let fa = 21.0 / 9.0;
         let max = p.max_scale(fa);
@@ -2434,6 +2480,39 @@ mod ease_curve_tests {
         assert!(EaseCurve::EaseIn.apply(mid) < mid);
         assert!(EaseCurve::EaseOut.apply(mid) > mid);
         assert!((EaseCurve::EaseInOut.apply(mid) - mid).abs() < 1e-6);
+    }
+
+    #[test]
+    fn full_frame_ignores_all_sticker_geometry() {
+        use super::OverlayPlacement;
+        let p = OverlayPlacement {
+            x: 0.9,
+            y: -0.4,
+            scale: 0.2,
+            aspect: 9.0 / 16.0,
+            rotation: 42.0,
+            animation: Some(String::from("spin")),
+            full_frame: true,
+        };
+        assert_eq!(p.frame_box(16.0 / 9.0), (0.0, 0.0, 1.0, 1.0));
+        assert_eq!(p.frame_box_at(16.0 / 9.0, 30.0), (0.0, 0.0, 1.0, 1.0));
+        assert_eq!(p.sized(30.0, 16.0 / 9.0), (1.0, 1.0));
+        assert_eq!(p.centre(16.0 / 9.0), (0.5, 0.5));
+        assert_eq!(p.max_scale(16.0 / 9.0), 1.0);
+    }
+
+    #[test]
+    fn old_projects_without_full_frame_stay_stickers() {
+        use super::OverlayPlacement;
+        let json =
+            r#"{"scale":0.34,"x":0.5,"y":0.72,"aspect":1.0,"rotation":0.0,"animation":null}"#;
+        let p: OverlayPlacement = serde_json::from_str(json).expect("old sticker");
+        assert!(!p.full_frame);
+        assert_eq!(
+            p.frame_box(16.0 / 9.0),
+            OverlayPlacement::default_sticker().frame_box(16.0 / 9.0)
+        );
+        assert!(OverlayPlacement::default_frame(9.0 / 16.0).full_frame);
     }
 
     #[test]

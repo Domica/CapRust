@@ -3318,7 +3318,12 @@ fn show_sticker(
     state: &mut PropertiesState,
     project_dimensions: (u32, u32),
 ) {
-    ui.label(egui::RichText::new(tr("props-sticker")).strong());
+    let heading = if clip.overlay.as_ref().is_some_and(|p| p.full_frame) {
+        "props-frame"
+    } else {
+        "props-sticker"
+    };
+    ui.label(egui::RichText::new(tr(heading)).strong());
     ui.add_space(space::XS);
     show_sticker_placement(ui, clip, state, project_dimensions);
 
@@ -3359,6 +3364,18 @@ fn show_sticker_placement(
         return;
     };
 
+    // A full-canvas frame has no travel: x/y/scale/rotation are all
+    // determined by the PNG and the project geometry. Showing sliders
+    // here would let the user type numbers the render ignores.
+    if place.full_frame {
+        ui.label(
+            egui::RichText::new(tr("props-frame-fixed-hint"))
+                .small()
+                .weak(),
+        );
+        return;
+    }
+
     // The top of the range is what fits in this project's frame at this
     // sticker's angle, not a constant. A slider that lets you go past it
     // shows you a number the render cannot use.
@@ -3384,6 +3401,7 @@ fn show_sticker_placement(
                 aspect: place.aspect,
                 rotation: place.rotation,
                 animation: place.animation.clone(),
+                full_frame: false,
             }),
         );
     }
@@ -3407,6 +3425,7 @@ fn show_sticker_placement(
                 aspect: place.aspect,
                 rotation,
                 animation: place.animation.clone(),
+                full_frame: false,
             }),
         );
     }
@@ -3453,6 +3472,7 @@ fn show_sticker_placement(
                 aspect: place.aspect,
                 rotation: place.rotation,
                 animation: place.animation.clone(),
+                full_frame: false,
             }),
         );
     }
@@ -3494,6 +3514,7 @@ fn show_sticker_placement(
                             aspect: place.aspect,
                             rotation: place.rotation,
                             animation: want,
+                            full_frame: false,
                         }),
                     );
                 }

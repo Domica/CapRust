@@ -857,6 +857,18 @@ fn corners_bounds(corners: &[egui::Pos2; 4]) -> egui::Rect {
 /// to come back.
 pub const OVERDRAG: f32 = 0.08;
 
+/// Where the title and action safe lines sit, as fractions of the
+/// picture height. Portrait formats reserve more bottom room for the
+/// platform's buttons and caption; landscape uses a tighter margin.
+/// These are preview guides only -- nothing is written into the export.
+pub fn safe_zone_fractions(frame_aspect: f32) -> (f32, f32) {
+    if frame_aspect < 1.0 {
+        (0.10, 0.80)
+    } else {
+        (0.10, 0.90)
+    }
+}
+
 /// Where an animation has put the sticker, relative to its resting
 /// placement.
 ///
@@ -11683,6 +11695,7 @@ impl CapRustApp {
             Tab::AssetPlugins => self.render_assets_panel(ui, AssetTab::Plugins),
             Tab::AssetSfx => self.render_assets_panel(ui, AssetTab::Sfx),
             Tab::AssetStickers => self.render_assets_panel(ui, AssetTab::Stickers),
+            Tab::AssetFrames => self.render_assets_panel(ui, AssetTab::Frames),
             Tab::Preview => self.render_preview_panel(ui),
             Tab::Properties => self.render_properties_panel(ui),
             Tab::Timeline => self.render_timeline_panel(ui),
@@ -12388,7 +12401,8 @@ impl CapRustApp {
                     | AssetTab::Templates
                     | AssetTab::Plugins
                     | AssetTab::Sfx
-                    | AssetTab::Stickers => {}
+                    | AssetTab::Stickers
+                    | AssetTab::Frames => {}
                 }
             } else {
                 tracing::warn!("preset '{preset_id}' clicked but no clip selected");
@@ -12440,6 +12454,41 @@ impl CapRustApp {
                     }
                 }
                 Err(e) => self.toast_error(format!("{}: {e}", tr("toast-sticker-failed"))),
+            }
+        }
+
+        // ---- Full-canvas frames -----------------------------------------
+        // A frame is a decorative border at the exact project aspect, not
+        // a scaled sticker: the PNG already matches the frame, so it is
+        // composited at (0,0) at full size with no travel to solve.
+        if let Some(id) = out.frame_clicked {
+            match caprust_core::frames::materialize(&id) {
+                Ok(path) => {
+                    let lane = self.sticker_track_index();
+                    let aspect = caprust_core::frames::aspect(&id);
+                    let mut clip = caprust_core::Clip::new_image(
+                        &path.to_string_lossy(),
+                        lane,
+                        self.playhead_ms,
+                        3000,
+                    );
+                    clip.overlay = Some(caprust_core::OverlayPlacement::default_frame(aspect));
+                    clip.source_duration_ms = 0;
+
+                    let cmd = caprust_core::commands::add_clip::AddClipCommand::new(clip);
+                    match self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+                        Ok(()) => {
+                            self.selected_clips.clear();
+                            tracing::info!("placed frame '{id}' on lane {lane}");
+                            self.toast(format!("{}: {}", tr("toast-frame-placed"), id));
+                        }
+                        Err(e) => {
+                            tracing::error!("frame '{id}' insert failed: {e:#}");
+                            self.toast_error(format!("{}: {e:#}", tr("toast-frame-place-failed")));
+                        }
+                    }
+                }
+                Err(e) => self.toast_error(format!("{}: {e}", tr("toast-frame-place-failed"))),
             }
         }
     }
@@ -12512,6 +12561,35 @@ impl CapRustApp {
         let fa = frame_rect.width() / frame_rect.height().max(1.0);
         self.preview_stickers_paint(ui, frame_rect);
         self.preview_sticker_handles(ui, frame_rect, fa);
+    }
+
+    /// Safe-area guides for social platforms, drawn over the picture
+    /// (not the letterbox padding) and only when asked for in Settings.
+    fn preview_safe_zones(&self, ui: &egui::Ui, frame_rect: egui::Rect) {
+        if !self.settings.show_safe_zones {
+            return;
+        }
+        let (top, bottom) = safe_zone_fractions(frame_rect.width() / frame_rect.height().max(1.0));
+        let side = frame_rect.width() * 0.05;
+        let dark = egui::Stroke::new(3.0, egui::Color32::from_rgba_unmultiplied(0, 0, 0, 130));
+        let light = egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200),
+        );
+        for frac in [top, bottom] {
+            let y = frame_rect.top() + frame_rect.height() * frac;
+            let a = egui::pos2(frame_rect.left() + side, y);
+            let b = egui::pos2(frame_rect.right() - side, y);
+            ui.painter().add(egui::Shape::line_segment([a, b], dark));
+            ui.painter().add(egui::Shape::line_segment([a, b], light));
+        }
+        for frac in [0.05, 0.95] {
+            let x = frame_rect.left() + frame_rect.width() * frac;
+            let a = egui::pos2(x, frame_rect.top() + side);
+            let b = egui::pos2(x, frame_rect.bottom() - side);
+            ui.painter().add(egui::Shape::line_segment([a, b], dark));
+            ui.painter().add(egui::Shape::line_segment([a, b], light));
+        }
     }
 
     /// Draw every sticker on a visible track that the playhead is over.
@@ -12612,6 +12690,13 @@ impl CapRustApp {
             self.sticker_drag = None;
             return;
         };
+        // A full-canvas frame has no travel, so there is nothing to drag
+        // or rotate. Its handles would only invite edits the render
+        // ignores.
+        if place.full_frame {
+            self.sticker_drag = None;
+            return;
+        }
         // Only while the playhead is over it. The sticker is not on
         // screen the rest of the time, and drawing it anyway would put a
         // mark in a frame that has none.
@@ -13936,6 +14021,7 @@ impl CapRustApp {
         // fraction of both axes.
         let sticker_rect = overlay_ctx.map(|(r, _)| r).unwrap_or(rect);
         self.preview_sticker_drag(ui, sticker_rect);
+        self.preview_safe_zones(ui, sticker_rect);
 
         // ---- TextOverlay bounding box + drag ----
         // Approximate where the drawtext sits inside the frame using
@@ -18124,6 +18210,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         });
         p.add_clip_for_test(c);
 
@@ -18139,6 +18226,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         }
         .frame_box(320.0 / 180.0);
 
@@ -18177,6 +18265,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 30.0,
             animation: None,
+            full_frame: false,
         });
         p.add_clip_for_test(c);
 
@@ -18274,6 +18363,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
         let frame = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 360.0));
         let corners = super::sticker_corners(&place, frame, 0.0);
@@ -18401,6 +18491,7 @@ mod sticker_overlay_tests {
                 aspect: 1.0,
                 rotation: deg,
                 animation: None,
+                full_frame: false,
             };
             let corners = super::sticker_corners(&place, frame, 0.0);
             let bounds = super::corners_bounds(&corners);
@@ -18459,6 +18550,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 23.0,
             animation: None,
+            full_frame: false,
         };
         let frame = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(640.0, 360.0));
         let corners = super::sticker_corners(&place, frame, 0.0);
@@ -18496,6 +18588,7 @@ mod sticker_overlay_tests {
                 aspect: 1.0,
                 rotation: deg,
                 animation: None,
+                full_frame: false,
             };
             let corners = super::sticker_corners(&place, frame, 0.0);
             let bounds = super::corners_bounds(&corners);
@@ -18520,6 +18613,7 @@ mod sticker_overlay_tests {
                 aspect: 1.0,
                 rotation: deg,
                 animation: None,
+                full_frame: false,
             };
             let corners = super::sticker_corners(&place, frame, 0.0);
             let bounds = super::corners_bounds(&corners);
@@ -18560,6 +18654,7 @@ mod sticker_overlay_tests {
             aspect: 1.5, // deliberately not square
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
 
         let flat = super::sticker_corners(&base, frame, 0.0);
@@ -18639,6 +18734,7 @@ mod sticker_overlay_tests {
                     aspect: 1.0,
                     rotation: deg,
                     animation: None,
+                    full_frame: false,
                 },
                 frame,
                 0.0,
@@ -19082,6 +19178,7 @@ mod sticker_overlay_tests {
                 aspect: 1.0,
                 rotation: 0.0,
                 animation: anim.map(str::to_string),
+                full_frame: false,
             });
             p.add_clip_for_test(c);
         }
@@ -19138,6 +19235,7 @@ mod sticker_overlay_tests {
             aspect: 1.0,
             rotation: 20.0,
             animation: None,
+            full_frame: false,
         };
         let mut c = Clip::new_video("s.png", 0, 0, 4000);
         c.id = uuid::Uuid::from_u128(1);
@@ -19345,5 +19443,17 @@ mod sticker_overlay_tests {
     /// passed locally and failed on CI.
     fn source() -> String {
         include_str!("app.rs").replace('\r', "")
+    }
+}
+
+#[cfg(test)]
+mod safe_zone_tests {
+    use super::safe_zone_fractions;
+
+    #[test]
+    fn portrait_reserves_more_bottom_room_than_landscape() {
+        assert_eq!(safe_zone_fractions(9.0 / 16.0), (0.10, 0.80));
+        assert_eq!(safe_zone_fractions(1.0), (0.10, 0.90));
+        assert_eq!(safe_zone_fractions(16.0 / 9.0), (0.10, 0.90));
     }
 }

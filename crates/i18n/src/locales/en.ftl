@@ -1290,3 +1290,14 @@ set-cache-size = Size on disk
 set-cache-autoclean = Automatically remove cache files of clips and media no longer in the project (on load)
 set-cache-hint = Cache holds thumbnails, waveforms and AI results (masks, inpainted/restored video). Clearing it is safe - everything regenerates. Empty it via File > Clear Project Cache.
 toast-cache-cleaned = Stale cache files removed
+
+asset-tab-frames = Frames
+asset-frames-search = Search
+asset-frames-search-hint = Frame name
+toast-frame-placed = Frame placed
+toast-frame-place-failed = Could not place frame
+props-frame = Frame
+props-frame-fixed-hint = A full-canvas frame covers the picture. Position, scale and rotation are fixed.
+set-preview-safe-zones = Show safe-zone guides in preview
+set-preview-safe-zones-hint = Title and action-area guides for 9:16 social video. Editing only - not exported.
+set-appearance-preview = Preview

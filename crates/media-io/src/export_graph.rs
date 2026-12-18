@@ -519,24 +519,37 @@ impl RenderPlan {
             // sticker out to the full canvas and composite a transparent
             // border, so overlays never take it.
             if let Some(place) = c.overlay.as_ref() {
-                let h = (self.height as f32 * place.scale.clamp(0.02, 4.0)).max(2.0);
-                let mut chain = format!("scale=-2:{h:.0}:flags=bicubic,setsar=1", h = h,);
-
-                // A turned sticker is composited as the bounding box of
-                // the turned rectangle, so rotw/roth grow the canvas and
-                // nothing is cut off. `c=none` keeps the new corners
-                // transparent. The angle is written out in degrees: the
-                // rotate filter reads a radian expression and a bare
-                // `a*PI/180` fails to parse, since `a` is not a variable
-                // it knows there.
-                let deg = place.rotation.rem_euclid(360.0);
-                if deg.abs() > 0.01 {
-                    let rad = format!("{deg:.4}*PI/180");
-                    chain.push_str(&format!(
-                        ",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
+                if place.full_frame {
+                    // The PNG is already aspect-matched to the project, so
+                    // it fills the canvas exactly. The sticker branch's
+                    // `scale=-2:h` would only work by accident for a
+                    // square source, and the letterbox branch below would
+                    // add padding around a transparent border.
+                    fit_chain_override = Some(format!(
+                        "scale={w}:{h}:flags=bicubic,setsar=1",
+                        w = self.width,
+                        h = self.height,
                     ));
+                } else {
+                    let h = (self.height as f32 * place.scale.clamp(0.02, 4.0)).max(2.0);
+                    let mut chain = format!("scale=-2:{h:.0}:flags=bicubic,setsar=1", h = h,);
+
+                    // A turned sticker is composited as the bounding box of
+                    // the turned rectangle, so rotw/roth grow the canvas and
+                    // nothing is cut off. `c=none` keeps the new corners
+                    // transparent. The angle is written out in degrees: the
+                    // rotate filter reads a radian expression and a bare
+                    // `a*PI/180` fails to parse, since `a` is not a variable
+                    // it knows there.
+                    let deg = place.rotation.rem_euclid(360.0);
+                    if deg.abs() > 0.01 {
+                        let rad = format!("{deg:.4}*PI/180");
+                        chain.push_str(&format!(
+                            ",rotate={rad}:c=none:ow='rotw({rad})':oh='roth({rad})'"
+                        ));
+                    }
+                    fit_chain_override = Some(chain);
                 }
-                fit_chain_override = Some(chain);
             }
             let fit_chain = match fit_chain_override.take() {
                 Some(f) => f,
@@ -1028,6 +1041,9 @@ impl RenderPlan {
             // sticker's travel -- so the two need different expressions
             // and cannot be one.
             let xy = match placed.as_ref() {
+                // A frame is the canvas: there is no travel to solve and
+                // no centre to move. Keep it pinned at the top left.
+                Some((p, _)) if p.full_frame => String::from(":x=0:y=0"),
                 Some((_p, traj)) if traj.len() >= 2 => {
                     let xs: Vec<Keyframe> = traj
                         .iter()
@@ -1058,7 +1074,13 @@ impl RenderPlan {
             };
             let anim = placed
                 .as_ref()
-                .and_then(|(p, _)| p.animation.as_deref().map(sticker_animation_fragment))
+                .and_then(|(p, _)| {
+                    if p.full_frame {
+                        None
+                    } else {
+                        p.animation.as_deref().map(sticker_animation_fragment)
+                    }
+                })
                 .unwrap_or_default();
             // Every animation fragment starts with a comma, like the other
             // chain fragments. Here it follows a link label, and
@@ -6006,6 +6028,7 @@ mod tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: anim.map(str::to_string),
+            full_frame: false,
         }
     }
 
@@ -6102,6 +6125,33 @@ mod tests {
     /// `[a][b]overlay=...` is fine -- the label pair is the filter's input
     /// list, not a chain of its own -- so the check is on the whole chain,
     /// not on the presence of `][`.
+    #[test]
+    fn a_full_frame_overlay_fills_the_canvas_and_ignores_travel() {
+        use caprust_core::clip::OverlayPlacement;
+        let frame = OverlayPlacement {
+            scale: 0.2,
+            x: 0.9,
+            y: -0.4,
+            aspect: 9.0 / 16.0,
+            rotation: 42.0,
+            animation: Some(String::from("spin")),
+            full_frame: true,
+        };
+        let (fg, _, _) = fixture_plan(Some(frame))
+            .build_filtergraph()
+            .expect("filtergraph");
+        // Exact canvas scale, not the sticker's height-only chain.
+        assert!(fg.contains("scale=640:360:flags=bicubic"), "{fg}");
+        assert!(!fg.contains("scale=-2:"), "{fg}");
+        // No rotation, no animation and no travel expression.
+        assert!(!fg.contains("rotate="), "{fg}");
+        assert!(!fg.contains("x='(W-w)"), "{fg}");
+        assert!(
+            fg.contains("overlay=shortest=0:eof_action=pass:x=0:y=0"),
+            "{fg}"
+        );
+    }
+
     #[test]
     fn no_chain_in_the_graph_is_two_labels_and_nothing_else() {
         for (label, plan) in [
@@ -7575,6 +7625,7 @@ mod reverse_filtergraph_tests {
                 aspect: 1.0,
                 rotation,
                 animation: None,
+                full_frame: false,
             };
 
             let mut p = ProjectState::default();
@@ -7862,6 +7913,7 @@ mod reverse_filtergraph_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
         // Keyframes: the centre at a quarter of the frame at the clip's
         // start, and at three quarters two seconds later.

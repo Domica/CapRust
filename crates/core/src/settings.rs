@@ -52,6 +52,10 @@ pub struct AppSettings {
     /// Appearance → Timeline.
     #[serde(default = "default_true")]
     pub waveform_bottom: bool,
+    /// Draw title/action safe-area guides over the preview. Editor-only:
+    /// the guides are never written into the export.
+    #[serde(default)]
+    pub show_safe_zones: bool,
     /// Where the auto-downloaded FFmpeg lives. None or empty =
     /// `%APPDATA%/CapRust/ffmpeg` (see `ffmpeg::managed_dir`).
     #[serde(default)]
@@ -380,6 +384,7 @@ impl Default for AppSettings {
             check_for_updates: true,
             trim_follow: false,
             waveform_bottom: true,
+            show_safe_zones: false,
             managed_ffmpeg_dir: None,
             ffmpeg_prompt_dismissed: false,
             docked_panels: Vec::new(),

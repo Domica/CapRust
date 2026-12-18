@@ -322,6 +322,24 @@ fn show_appearance(
 
     ui.add_space(space::L);
 
+    // --- Preview ---
+    ui.label(egui::RichText::new(tr("set-appearance-preview")).strong());
+    ui.add_space(space::XS);
+    let mut safe_zones = settings.show_safe_zones;
+    if ui
+        .checkbox(&mut safe_zones, tr("set-preview-safe-zones"))
+        .changed()
+    {
+        settings.show_safe_zones = safe_zones;
+    }
+    ui.label(
+        egui::RichText::new(tr("set-preview-safe-zones-hint"))
+            .small()
+            .color(egui::Color32::from_gray(150)),
+    );
+
+    ui.add_space(space::L);
+
     // --- Font ---
     ui.label(egui::RichText::new(tr("set-appearance-font")).strong());
     ui.add_space(space::XS);

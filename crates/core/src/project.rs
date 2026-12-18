@@ -1668,6 +1668,7 @@ mod relink_orphan_tests {
             aspect: 1.0,
             rotation: 0.0,
             animation: None,
+            full_frame: false,
         };
 
         let variants: [(&str, OverlayPlacement); 6] = [

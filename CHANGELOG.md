@@ -2,9 +2,16 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
-## [Unreleased]
+## [0.9.43] - 2026-12-18
+
+### Added
+- **Full-canvas decorative frames.** Six transparent-centre PNG borders at 9:16, 16:9 and 1:1 are embedded through the new `crates/core/src/frames.rs` catalog and generated stdlib-only by `crates/app/assets/gen_frames.py` (no Pillow or download step). A new `full_frame` flag on `OverlayPlacement` (`#[serde(default)]`, so every existing project keeps the sticker geometry) makes `frame_box`, `sized`, `centre` and `max_scale` return the whole canvas instead of trying to solve `x`/`y` against zero travel. The Frames asset tab is wired through `AssetTab`, `Tab`, both dock layouts and the app click handler; clip properties hides scale/position/rotation/animation and keeps duration. Preview paints the PNG over the picture via the existing overlay path, while export uses `scale=W:H` and `x=0:y=0` rather than the sticker's height-only chain and travel expression (regression test `a_full_frame_overlay_fills_the_canvas_and_ignores_travel`). Core geometry and old-project deserialization are covered by two new tests.
+- **Optional safe-zone guides in the preview.** `AppSettings::show_safe_zones` (default off, new Settings → Appearance → Preview toggle) draws title/action lines and 5 % side insets over the picture's `draw_rect`, not the letterbox padding. Portrait frames reserve a larger bottom action area (`0.10`/`0.80`) than landscape (`0.10`/`0.90`), pinned by `safe_zone_fractions` and its test. Guides are editor-only: no filtergraph or export output changes.
+- **Privacy policy and homepage metadata.** `PRIVACY.md` documents the local-by-default data flow and the optional GitHub/Hugging Face/Mixkit/MyMemory network calls; README links it. `homepage`/`repository` are propagated from `[workspace.package]` into all nine crate manifests so directory scanners can read them.
 
 ### Fixed
+- **Dependency advisories cleared.** `serde_json` 1.0.151 → 1.0.157 (RUSTSEC-2026-0649, -0650, -0659) and `ringbuf` 0.4.8 → 0.5.2 (RUSTSEC-2026-0293). The 0.5 API paths used by `audio_player.rs` are unchanged; `cargo test --workspace` and clippy pass.
+- **Standalone MCP server starts without a project argument.** It previously exited with `no project file given` before `initialize`/`tools/list`, now serves a fresh `ProjectState::default()`; an explicit path is still required to exist. Verified by feeding a real no-arg handshake: `server: caprust-mcp`, 28 tools including `new_project`. `docs/mcp.md` now says 28 tools and 17 mutating tools.
 - **Ducking strength was missing from the preview audio cache key.** `ProjectState::audio_render_hash()` hashed `duck_against` but not `duck_reduction_db`, so moving the reduction slider with the same control clip selected left the preview playing the cached PCM with the old duck amount while export used the new one. The field is now hashed and covered by `audio_render_hash_changes_on_duck_reduction_edit` (core 311/311).
 - **The duck-against picker offered control clips that the export ignores.** It filtered only by clip type, so a clip on a muted track (or a detached/no-audio video) could be selected and silently do nothing. The combo now uses the timeline's shared `contributes_audio()` helper, keeps showing the real selected label if it later becomes invalid, and displays an "inactive" hint in all five languages. New test `duck_candidate_helper_excludes_muted_tracks` (UI 205/205, i18n 6/6).
 

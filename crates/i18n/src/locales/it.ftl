@@ -1291,3 +1291,14 @@ set-cache-size = Dimensione su disco
 set-cache-autoclean = Rimuovi automaticamente i file di cache di clip e media non più nel progetto (all'apertura)
 set-cache-hint = La cache contiene miniature, forme d'onda e risultati IA (maschere, video inpaint/ripristinato). Eliminarla è sicuro - tutto viene rigenerato. Per svuotarla: File -> Svuota cache progetto.
 toast-cache-cleaned = File di cache obsoleti rimossi
+
+asset-tab-frames = Cornici
+asset-frames-search = Cerca
+asset-frames-search-hint = Nome della cornice
+toast-frame-placed = Cornice posizionata
+toast-frame-place-failed = Impossibile posizionare la cornice
+props-frame = Cornice
+props-frame-fixed-hint = Una cornice copre l'intera immagine. Posizione, dimensione e rotazione sono fisse.
+set-preview-safe-zones = Mostra guide zone sicure nell'anteprima
+set-preview-safe-zones-hint = Guide per titolo e area azioni per video social 9:16. Solo modifica, non esportate.
+set-appearance-preview = Anteprima

@@ -1291,3 +1291,14 @@ set-cache-size = Größe auf dem Datenträger
 set-cache-autoclean = Cache-Dateien von Clips und Medien, die nicht mehr im Projekt sind, beim Laden automatisch entfernen
 set-cache-hint = Der Cache enthält Miniaturansichten, Wellenformen und KI-Ergebnisse (Masken, inpaintiertes/wiederhergestelltes Video). Löschen ist sicher - alles wird neu generiert. Zum Leeren: Datei -> Projekt-Cache leeren.
 toast-cache-cleaned = Veraltete Cache-Dateien entfernt
+
+asset-tab-frames = Rahmen
+asset-frames-search = Suche
+asset-frames-search-hint = Rahmenname
+toast-frame-placed = Rahmen platziert
+toast-frame-place-failed = Rahmen konnte nicht platziert werden
+props-frame = Rahmen
+props-frame-fixed-hint = Ein Rahmen bedeckt das ganze Bild. Position, Groesse und Drehung sind festgelegt.
+set-preview-safe-zones = Sicherheitszonen in der Vorschau anzeigen
+set-preview-safe-zones-hint = Titel- und Aktionsbereich fuer 9:16-Social-Video. Nur beim Bearbeiten - wird nicht exportiert.
+set-appearance-preview = Vorschau

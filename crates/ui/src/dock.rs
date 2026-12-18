@@ -28,6 +28,7 @@ pub enum Tab {
     AssetPlugins,
     AssetSfx,
     AssetStickers,
+    AssetFrames,
     // Standalone editor panels.
     Preview,
     Properties,
@@ -43,7 +44,7 @@ impl Tab {
     /// them -- the fixed frame puts them in the centre and along the
     /// bottom, but nothing stops someone putting a second timeline in a
     /// side column, and refusing would be an arbitrary limit.
-    pub fn all() -> [Self; 14] {
+    pub fn all() -> [Self; 15] {
         [
             Self::AssetMedia,
             Self::AssetTransitions,
@@ -54,6 +55,7 @@ impl Tab {
             Self::AssetPlugins,
             Self::AssetSfx,
             Self::AssetStickers,
+            Self::AssetFrames,
             Self::Preview,
             Self::Properties,
             Self::Timeline,
@@ -76,6 +78,7 @@ impl Tab {
             Self::AssetPlugins => crate::panels::asset_browser::AssetTab::Plugins.icon(),
             Self::AssetSfx => crate::panels::asset_browser::AssetTab::Sfx.icon(),
             Self::AssetStickers => crate::panels::asset_browser::AssetTab::Stickers.icon(),
+            Self::AssetFrames => crate::panels::asset_browser::AssetTab::Frames.icon(),
             Self::Preview => "🎞",
             Self::Properties => "⚙",
             Self::Timeline => "⏱",
@@ -97,6 +100,7 @@ impl Tab {
             Self::AssetSfx => "asset-tab-sfx",
             Self::Preview => "dock-tab-preview",
             Self::AssetStickers => "asset-tab-stickers",
+            Self::AssetFrames => "asset-tab-frames",
             Self::Properties => "props-heading",
             Self::Timeline => "dock-tab-timeline",
             Self::MasterChain => "dock-tab-master",
@@ -123,6 +127,7 @@ impl Tab {
             Self::AssetPlugins => AssetTab::Plugins,
             Self::AssetSfx => AssetTab::Sfx,
             Self::AssetStickers => AssetTab::Stickers,
+            Self::AssetFrames => AssetTab::Frames,
             Self::Preview
             | Self::Properties
             | Self::Timeline
@@ -168,6 +173,7 @@ pub fn default_dock_state() -> DockState<Tab> {
             Tab::AssetPlugins,
             Tab::AssetSfx,
             Tab::AssetStickers,
+            Tab::AssetFrames,
         ],
     );
 
@@ -287,6 +293,7 @@ pub fn preset_dock_state(preset: LayoutPreset) -> DockState<Tab> {
             Tab::AssetPlugins,
             Tab::AssetSfx,
             Tab::AssetStickers,
+            Tab::AssetFrames,
         ],
     );
 
@@ -359,6 +366,10 @@ impl<'a> TabViewer for AppTabViewer<'a> {
             Tab::AssetStickers => {
                 self.app
                     .render_assets_panel(ui, crate::panels::asset_browser::AssetTab::Stickers);
+            }
+            Tab::AssetFrames => {
+                self.app
+                    .render_assets_panel(ui, crate::panels::asset_browser::AssetTab::Frames);
             }
         }
     }

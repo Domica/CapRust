@@ -1291,3 +1291,14 @@ set-cache-size = Tamaño en disco
 set-cache-autoclean = Eliminar automáticamente los archivos de caché de clips y medios que ya no están en el proyecto (al abrir)
 set-cache-hint = La caché guarda miniaturas, ondas y resultados de IA (máscaras, video inpaintado/restaurado). Borrarla es seguro: todo se regenera. Para vaciarla: Archivo -> Borrar caché del proyecto.
 toast-cache-cleaned = Archivos de caché obsoletos eliminados
+
+asset-tab-frames = Marcos
+asset-frames-search = Buscar
+asset-frames-search-hint = Nombre del marco
+toast-frame-placed = Marco colocado
+toast-frame-place-failed = No se pudo colocar el marco
+props-frame = Marco
+props-frame-fixed-hint = Un marco cubre toda la imagen. La posicion, el tamano y la rotacion son fijos.
+set-preview-safe-zones = Mostrar guias de zona segura en la vista previa
+set-preview-safe-zones-hint = Guias de titulo y area de accion para video social 9:16. Solo edicion; no se exporta.
+set-appearance-preview = Vista previa

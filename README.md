@@ -9,7 +9,7 @@
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.42-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.43-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -31,7 +31,7 @@
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.42-win64-setup.exe`.
+1. Run `CapRust-0.9.43-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -167,6 +167,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.43** | 2026-12-18 | Full-canvas decorative frames (transparent-centre PNGs at 9:16 / 16:9 / 1:1) as a new Frames asset tab with their own core placement, preview and export path; optional safe-zone guides in the preview (title/action lines, not exported). Also ships the ducking preview-cache and picker fixes, dependency/RustSec patches (`serde_json` 1.0.157, `ringbuf` 0.5.2), a no-argument MCP server fallback, and a privacy policy + homepage metadata for directory listings |
 | **0.9.42** | 2026-12-18 | Security/trust: `zip` upgraded 2.4.2 → 9.9.0 (critical + high + 3 low CVEs removed, only 9.9.0 in the lockfile); all four MCP tool hints now declared literally in each of the 28 tool definitions so static checkers (M8ven) see them; drift guard assertions. All test suites and CI green |
 | **0.9.41** | 2026-12-12 | Update toast "Download" button now opens the variant-matched setup EXE (cuda/directml installs no longer get the plain one from the release page); toast shows the variant; releases now ship the GPU plugin zips (`caprust-gpu-win64-{cuda,directml}-v0.9.41.zip`) so the Settings GPU download button works on the standard build; cargo fmt CI fix |
 | **0.9.40** | 2026-12-12 | Android ships as TWO APKs: `caprust-<v>.apk` is the standalone editor (own Rust engine + ffmpeg, `domica.caprust.editor`) and `caprust-remote-<v>.apk` is the MCP remote companion for controlling the desktop app (`domica.caprust.remote`, no engine bundled); shared JSON-RPC client + timeline view live in a `:common` library module. Editor fixed end-to-end: it now connects to its loopback daemon (`127.0.0.1`, was a literal `[IP_ADDRESS]` placeholder so every engine call failed and the timeline stayed empty), "New project" actually calls the new `new_project` MCP tool (28 tools now) which writes the project file, and the daemon reloads that pinned project on start; the SAF folder picker (content:// paths the engine can't read under scoped storage) is replaced by an honest toast + app-private default location. Mobile editor UI: timeline with tap-to-select clips, transport row (play/pause, ±5 s), and a per-clip sheet with split, transitions in/out, effects, filters, volume, speed, fade, remove-effect, plus undo/redo/save/export. CI verifies and uploads both APKs (release + nightly) |

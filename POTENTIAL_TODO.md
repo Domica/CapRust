@@ -4,11 +4,12 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
-## Proposed features (agenda 2026-12-18) — NOT started
+## Proposed features (agenda 2026-12-18)
 
-None of these has code yet. Do not start without the user's go-ahead.
+Items 1 and 2 shipped in 0.9.43. Items 3 and 4 are still not started —
+do not start them without the user's go-ahead.
 
-### 1. Decorative frames (full-canvas overlays) — proposed first
+### 1. Decorative frames (full-canvas overlays) — DONE in 0.9.43
 
 CapCut/Canva-style phone/story frames: a transparent-centre PNG covering the
 whole picture (the "clipart" idea from the user). CapRust already generates a
@@ -30,10 +31,12 @@ MVP steps:
    check the letterbox branch in `crates/media-io/src/export_graph.rs:518`.
 5. Geometry/project-serialisation/filtergraph tests; optional `add_frame` MCP tool.
 
-### 2. Safe-zone guides for 9:16 social platforms
+### 2. Safe-zone guides for 9:16 social platforms — DONE in 0.9.43
 
-Zero hits in the code today. Overlay guides (title/caption safe areas) for
-Reels/TikTok/Shorts. Small job; good follow-up to frames.
+Opt-in `AppSettings::show_safe_zones` draws title/action lines and 5 % side
+insets over the preview's `draw_rect`. `safe_zone_fractions()` reserves a
+larger bottom action area for portrait projects. Editor-only: nothing is
+written into the filtergraph.
 
 ### 3. Auto-cut on silence
 

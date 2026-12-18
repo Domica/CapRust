@@ -1289,3 +1289,14 @@ set-cache-size = Veličina na disku
 set-cache-autoclean = Automatski uklanjaj datoteke predmemorije za klipove i medije koji više nisu u projektu (pri učitavanju)
 set-cache-hint = Predmemorija sadrži sličice, valne oblike i AI rezultate (maske, inpaintani/obnovljeni video). Brisanje je sigurno - sve se regenerira. Isprazni je putem Datoteka > Očisti predmemoriju projekta.
 toast-cache-cleaned = Uklonjene zastarjele datoteke predmemorije
+
+asset-tab-frames = Okviri
+asset-frames-search = Pretraga
+asset-frames-search-hint = Naziv okvira
+toast-frame-placed = Okvir postavljen
+toast-frame-place-failed = Okvir nije mogao biti postavljen
+props-frame = Okvir
+props-frame-fixed-hint = Okvir prekriva cijelu sliku. Polozaj, velicina i rotacija su fiksni.
+set-preview-safe-zones = Prikazi vodice sigurne zone u pregledu
+set-preview-safe-zones-hint = Vodici za naslov i podrucje radnji za 9:16 drustvene mreze. Samo za uredivanje - ne izvozi se.
+set-appearance-preview = Pregled
