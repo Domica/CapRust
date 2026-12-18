@@ -14,6 +14,10 @@ use caprust_mcp_core::{
 /// How this process was asked to talk to clients.
 struct Options {
     project_path: PathBuf,
+    /// Set when no path was given on the command line. The server then
+    /// starts from a fresh in-memory project; `project_path` is still the
+    /// file tools such as `save_project` write to.
+    fresh: bool,
     mode: Mode,
 }
 
@@ -28,9 +32,14 @@ const USAGE: &str = "\
 caprust-mcp — JSON-RPC control surface for a CapRust project
 
 USAGE:
+    caprust-mcp                                   stdio, fresh empty project
     caprust-mcp <path.caprust>                    stdio (AI agents)
-    caprust-mcp --tcp <path.caprust>              tcp on 127.0.0.1, OS-chosen port
-    caprust-mcp --bind <addr> --port <n> <path>   tcp on a specific address
+    caprust-mcp --tcp [path.caprust]              tcp on 127.0.0.1, OS-chosen port
+    caprust-mcp --bind <addr> --port <n> [path]   tcp on a specific address
+
+With no path the server starts from a fresh empty project and writes it
+to ./caprust-mcp-fresh.caprust if a client calls `save_project`. An
+explicit path must exist and is loaded as before.
 
 TCP binds to loopback by default. Opening a port to the network
 exposes project editing to anyone who can reach it, so use an explicit
@@ -38,12 +47,16 @@ exposes project editing to anyone who can reach it, so use an explicit
 ";
 
 fn parse_args() -> Result<Options> {
+    parse_args_from(std::env::args().skip(1))
+}
+
+fn parse_args_from<I: IntoIterator<Item = String>>(args: I) -> Result<Options> {
     let mut path: Option<String> = None;
     let mut tcp = false;
     let mut bind: Option<String> = None;
     let mut port: Option<u16> = None;
 
-    let mut it = std::env::args().skip(1);
+    let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--tcp" => tcp = true,
@@ -61,11 +74,13 @@ fn parse_args() -> Result<Options> {
         }
     }
 
-    let Some(project_path) = path else {
-        anyhow::bail!("no project file given\n\n{USAGE}");
+    let (project_path, fresh) = match path {
+        Some(p) => (PathBuf::from(p), false),
+        None => (PathBuf::from("caprust-mcp-fresh.caprust"), true),
     };
     Ok(Options {
-        project_path: PathBuf::from(project_path),
+        project_path,
+        fresh,
         mode: if tcp {
             Mode::Tcp {
                 bind: bind.unwrap_or_else(|| "127.0.0.1".to_string()),
@@ -93,9 +108,24 @@ fn main() -> Result<()> {
 
     let opts = parse_args()?;
 
-    let mut project = caprust_core::project_io::load_project(&opts.project_path)
-        .with_context(|| format!("failed to load {}", opts.project_path.display()))?;
-    tracing::info!(path = %opts.project_path.display(), "project loaded");
+    let mut project = if opts.fresh {
+        let mut fresh = caprust_core::ProjectState::default();
+        // Same defaults `new_project` applies, so tools/list and reads
+        // behave identically to a project created explicitly.
+        fresh.models_mut().merge_missing_defaults();
+        fresh
+    } else {
+        caprust_core::project_io::load_project(&opts.project_path)
+            .with_context(|| format!("failed to load {}", opts.project_path.display()))?
+    };
+    if opts.fresh {
+        tracing::info!(
+            path = %opts.project_path.display(),
+            "no project file given; serving a fresh project"
+        );
+    } else {
+        tracing::info!(path = %opts.project_path.display(), "project loaded");
+    }
 
     // The server borrows the project rather than owning it. Here the
     // binary owns it; in the app it will be the open session's state.
@@ -105,8 +135,10 @@ fn main() -> Result<()> {
         project: &mut project,
         undo: &mut undo,
         project_path: &opts.project_path,
-        // The binary is given one file and exits when it is closed, so
-        // there is no session to switch. Tools that need one say so.
+        // The binary owns one project for the session (loaded from the
+        // given path, or fresh when none was given) and exits when the
+        // transport closes, so there is no session to switch. Tools that
+        // need one say so.
         session: None,
     };
 
@@ -155,4 +187,41 @@ fn serve(server: &mut server::Server, mut t: impl Transport, ctx: &mut server::C
     }
     tracing::info!("mcp: transport closed, stopping");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_args_serves_a_fresh_project() {
+        let opts = parse_args_from(Vec::<String>::new()).unwrap();
+        assert!(opts.fresh);
+        assert_eq!(
+            opts.project_path,
+            PathBuf::from("caprust-mcp-fresh.caprust")
+        );
+        assert!(matches!(opts.mode, Mode::Stdio));
+    }
+
+    #[test]
+    fn explicit_path_is_loaded_not_fresh() {
+        let opts = parse_args_from(["C:/projects/x.caprust".to_string()]).unwrap();
+        assert!(!opts.fresh);
+        assert_eq!(opts.project_path, PathBuf::from("C:/projects/x.caprust"));
+        assert!(matches!(opts.mode, Mode::Stdio));
+    }
+
+    #[test]
+    fn tcp_without_path_still_serves_a_fresh_project() {
+        let opts = parse_args_from(["--tcp".to_string()]).unwrap();
+        assert!(opts.fresh);
+        match opts.mode {
+            Mode::Tcp { bind, port } => {
+                assert_eq!(bind, "127.0.0.1");
+                assert_eq!(port, 0);
+            }
+            Mode::Stdio => panic!("expected TCP mode"),
+        }
+    }
 }

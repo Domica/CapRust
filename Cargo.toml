@@ -28,7 +28,7 @@ eframe = { version = "0.31", default-features = false, features = [
 ] }
 egui-phosphor = "0.9"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.157"
 uuid = { version = "1", features = ["v4", "serde"] }
 anyhow = "1"
 thiserror = "2"
@@ -69,7 +69,7 @@ ort = { version = "=2.0.0-rc.15" }
 
 # Audio playback (preview)
 cpal = "0.15"
-ringbuf = "0.4"
+ringbuf = "0.5.2"
 # On Linux the default XDG-portal backend silently returns nothing when
 # xdg-desktop-portal is missing or wedged (bare WMs, containers,
 # Crostini) -- the Browse button just does nothing, and no clip can be
