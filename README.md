@@ -16,11 +16,13 @@
 [![AI: local](https://img.shields.io/badge/AI-Whisper%20%2B%20Piper%20%2B%20ONNX%20(local)-purple.svg)](#what-is-caprust)
 [![M8ven Score](https://m8ven.ai/badge/mcp/domica-caprust-lj9jq5)](https://m8ven.ai/mcp/domica/caprust?s=readme)
 
-**Not another Electron wrapper.** Native binary, starts in under 500 ms. No cloud, no telemetry, MIT licensed.
+**Not another Electron wrapper.** Native binary, starts in under 500 ms. No cloud needed for editing, no telemetry, MIT licensed.
 
 *I started building it in my free time with AI assistance while playing with AI-generated videos (Minimax H3) — I wanted an editor that's fully customizable and works my way. If you like it, enjoy and use it. :) If you like the app, please star it to get a wider reach.*
 
 📖 **Full documentation: [full_readme.md](full_readme.md)** with every feature, architecture, status table, testing and contributing.
+
+🔒 **Privacy: [PRIVACY.md](PRIVACY.md)** — what stays on-device and which optional features contact third-party services.
 
 ---
 

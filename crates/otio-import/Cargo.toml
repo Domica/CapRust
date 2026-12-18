@@ -3,6 +3,8 @@ name = "caprust-otio-import"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+homepage = "https://domica.github.io/CapRust/"
+repository = "https://github.com/Domica/CapRust"
 description = "OTIO (.otio JSON) importer plugin for CapRust"
 
 [[bin]]

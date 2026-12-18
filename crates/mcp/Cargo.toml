@@ -2,6 +2,8 @@
 name = "caprust-mcp"
 version.workspace = true
 edition = "2021"
+homepage.workspace = true
+repository.workspace = true
 publish = false
 
 # Library plus binary in one package rather than a separate crate.

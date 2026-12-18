@@ -3,6 +3,8 @@ name = "caprust-android"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 description = "The editing engine behind the CapRust Android app"
 
 [lib]

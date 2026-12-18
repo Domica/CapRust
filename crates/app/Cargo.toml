@@ -3,6 +3,8 @@ name = "caprust-app"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+homepage.workspace = true
+repository.workspace = true
 
 [[bin]]
 name = "caprust-app"
