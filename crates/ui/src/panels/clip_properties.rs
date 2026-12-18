@@ -1221,7 +1221,7 @@ pub fn show(
             PropertiesTab::Video => {
                 if clip_is_audio {
                     if let Some(clip) = project.clips().iter().find(|c| c.id == clip_id) {
-                        show_sound(ui, clip, state);
+                        show_sound(ui, clip, state, project);
                     }
                 } else {
                     project.with_clip_and_models_mut(clip_id, |clip, models| {
@@ -1233,7 +1233,7 @@ pub fn show(
             }
             PropertiesTab::Sound => {
                 if let Some(clip) = project.clips().iter().find(|c| c.id == clip_id) {
-                    show_sound(ui, clip, state);
+                    show_sound(ui, clip, state, project);
                 }
             }
             PropertiesTab::Effects => {
@@ -2366,7 +2366,7 @@ fn show_video(
     });
 }
 
-fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState) {
+fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState, project: &ProjectState) {
     ui.label(egui::RichText::new(tr("props-sound-volume")).strong());
     ui.add_space(space::XS);
     ui.horizontal(|ui| {
@@ -2392,20 +2392,14 @@ fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState) {
     // makes this clip drop in level whenever that clip's stream plays.
     ui.label(egui::RichText::new(tr("props-sound-ducking")).strong());
     ui.add_space(space::XS);
-    // Collect candidates: any clip that carries audio and is not this
-    // clip. We do not filter by track — a narration on A2 can duck a
-    // music clip on A1 just as easily.
+    // Candidates are every OTHER clip whose audio actually reaches the
+    // mix. Use the same helper as the timeline's duck zones; the old
+    // local match let a clip on a muted track be selected even though
+    // the export skips it, so the choice silently did nothing.
     let mut candidates: Vec<(uuid::Uuid, String)> = Vec::new();
+    let mut all_labels: Vec<(uuid::Uuid, String)> = Vec::new();
     for c in &state.last_project_clips {
         if c.id == clip.id {
-            continue;
-        }
-        let carries_audio = match &c.clip_type {
-            caprust_core::ClipType::Audio { .. } | caprust_core::ClipType::Narration { .. } => true,
-            caprust_core::ClipType::Video { .. } => !c.audio_detached,
-            _ => false,
-        };
-        if !carries_audio {
             continue;
         }
         // Human-readable label: name if set, else "<kind> clip",
@@ -2427,13 +2421,19 @@ fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState) {
             start_s % 60,
             dur_s as f64,
         );
-        candidates.push((c.id, label));
+        all_labels.push((c.id, label.clone()));
+        if crate::timeline::contributes_audio(project, c) {
+            candidates.push((c.id, label));
+        }
     }
 
+    // Resolve the selected label from the full list, not the filtered
+    // one: if its track was muted after selection, showing "None" here
+    // would lie about what the project actually stores.
     let current_label = clip
         .duck_against
         .and_then(|u| {
-            candidates
+            all_labels
                 .iter()
                 .find(|(id, _)| *id == u)
                 .map(|(_, l)| l.clone())
@@ -2464,6 +2464,19 @@ fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState) {
             .small()
             .color(egui::Color32::from_gray(150)),
     );
+    // The control can become invalid after selection (e.g. its track was
+    // muted). Say so instead of leaving a combo that looks active but
+    // produces no sidechain in the export.
+    if clip
+        .duck_against
+        .is_some_and(|id| !candidates.iter().any(|(cid, _)| *cid == id))
+    {
+        ui.label(
+            egui::RichText::new(tr("props-sound-duck-inactive"))
+                .small()
+                .color(egui::Color32::from_rgb(230, 170, 80)),
+        );
+    }
 
     // Reduction slider: only meaningful with a control clip chosen.
     if clip.duck_against.is_some() {

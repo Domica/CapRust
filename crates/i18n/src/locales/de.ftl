@@ -400,6 +400,7 @@ props-sound-ducking = Automatisches Absenken
 props-sound-duck-against = Absenken gegen:
 props-sound-duck-none = Keine
 props-sound-duck-hint = Dieser Clip wird leiser, sobald der gewählte Clip spielt.
+props-sound-duck-inactive = Der ausgewählte Kontroll-Clip ist stummgeschaltet oder hat kein Audio — Ducking ist inaktiv.
 props-sound-duck-reduction = Absenkung
 props-sound-automation = Automation
 props-sound-add-kf = + An Abspielposition hinzufügen

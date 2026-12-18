@@ -62,12 +62,12 @@ Gaps found:
    but not `duck_reduction_db`. Now hashes `duck_reduction_db.to_bits()` with
    regression test `audio_render_hash_changes_on_duck_reduction_edit`
    (core 311/311).
-2. NOT fixed — needs a decision: UI candidate list (`clip_properties.rs:2396`) deliberately does not filter
-   by track, but `plan_from_project` skips clips on muted tracks
-   (`export_graph.rs:4220`). A control clip on a muted track can be selected
-   and silently does nothing; `compute_duck_zones` also returns no zone there.
-   Fix: either exclude muted-track clips from the candidate list or show a
-   hint. Requires a user decision.
+2. FIXED (option A, same day): UI candidate list now uses the shared
+   `timeline::contributes_audio()` helper, so muted-track, detached and
+   no-audio clips are not offered as duck controls. The selected label is
+   still resolved from the full list and an "inactive" hint is shown if the
+   control became invalid after selection. Test:
+   `duck_candidate_helper_excludes_muted_tracks` (UI 205/205, i18n 6/6).
 
 Clarify semantics for the user: ducking attenuates (default -12 dB, slider
 -40..-1), it does not fully mute. For "only the audio clip is heard", use

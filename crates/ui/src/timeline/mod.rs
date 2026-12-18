@@ -130,7 +130,10 @@ pub fn sample_envelope_db(clip: &caprust_core::clip::Clip) -> Vec<EnvelopeSample
 /// (the test below keeps the two in step). Not modelled: a missing source
 /// file, and the video probe flag (`has_audio`) is not part of
 /// `render_hash()`, so a cached zone can lag a probe result by one edit.
-fn contributes_audio(
+/// Shared by the timeline duck zones and the duck-against candidate list in
+/// the clip properties panel, so the UI cannot offer a control clip the
+/// export would ignore (muted track, detached audio, no audio stream).
+pub(crate) fn contributes_audio(
     project: &caprust_core::ProjectState,
     clip: &caprust_core::clip::Clip,
 ) -> bool {
@@ -325,6 +328,26 @@ mod overlay_tests {
         assert!((db_to_normalized_y(999.0) - 1.0).abs() < 1e-4);
         // anything below -60 dB must clamp to the bottom
         assert!((db_to_normalized_y(-999.0) - 0.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn duck_candidate_helper_excludes_muted_tracks() {
+        // The duck-against combo uses this helper. If a muted control
+        // clip stayed in the list, selecting it would be a silent no-op:
+        // the export skips muted tracks when it builds the audio mix.
+        let mut p = ProjectState::default();
+        let clip = Clip::new_audio("a.wav", 0, 0, 1000);
+        let id = clip.id;
+        p.add_clip_for_test(clip);
+        assert!(contributes_audio(
+            &p,
+            p.clips().iter().find(|c| c.id == id).unwrap()
+        ));
+        p.track_mut(0).unwrap().muted = true;
+        assert!(!contributes_audio(
+            &p,
+            p.clips().iter().find(|c| c.id == id).unwrap()
+        ));
     }
 
     #[test]
