@@ -56,15 +56,13 @@ filtergraph; report findings before changing code.
 Audit result (2026-12-18): export semantics are correct — the clip carrying
 `duck_against` is the *main* input of `sidechaincompress` and the selected
 control stays at full level (`export_graph.rs:1441-1540`, tests at 7170).
-Two real gaps found, NOT fixed yet:
+Gaps found:
 
-1. `ProjectState::audio_render_hash()` (`crates/core/src/project.rs:677-705`)
-   hashes `duck_against` but **not** `duck_reduction_db`. `render_hash()` has
-   both. Changing only the reduction slider does not invalidate the preview
-   PCM cache, so preview keeps the old duck amount while export uses the new
-   one. Fix: hash `duck_reduction_db.to_bits()` and add a regression test
-   (same shape as the existing audio-effect-hash test).
-2. UI candidate list (`clip_properties.rs:2396`) deliberately does not filter
+1. FIXED (same day): `ProjectState::audio_render_hash()` hashed `duck_against`
+   but not `duck_reduction_db`. Now hashes `duck_reduction_db.to_bits()` with
+   regression test `audio_render_hash_changes_on_duck_reduction_edit`
+   (core 311/311).
+2. NOT fixed — needs a decision: UI candidate list (`clip_properties.rs:2396`) deliberately does not filter
    by track, but `plan_from_project` skips clips on muted tracks
    (`export_graph.rs:4220`). A control clip on a muted track can be selected
    and silently does nothing; `compute_duck_zones` also returns no zone there.

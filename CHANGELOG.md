@@ -4,6 +4,9 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ## [Unreleased]
 
+### Fixed
+- **Ducking strength was missing from the preview audio cache key.** `ProjectState::audio_render_hash()` hashed `duck_against` but not `duck_reduction_db`, so moving the reduction slider with the same control clip selected left the preview playing the cached PCM with the old duck amount while export used the new one. The field is now hashed and covered by `audio_render_hash_changes_on_duck_reduction_edit` (core 311/311).
+
 ## [0.9.42] - 2026-12-18
 
 ### Fixed

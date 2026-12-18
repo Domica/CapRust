@@ -696,6 +696,11 @@ impl ProjectState {
             c.transition_in.hash(&mut h);
             c.transition_out.hash(&mut h);
             c.duck_against.hash(&mut h);
+            // Ducking strength lives only in the reduction field: the
+            // control clip id can stay the same while the slider moves.
+            // Without this, the preview PCM cache keeps the old duck
+            // amount and disagrees with a freshly built export plan.
+            c.duck_reduction_db.to_bits().hash(&mut h);
             c.speed_end.map(|s| s.to_bits()).hash(&mut h);
             format!("{:?}", c.speed_ease).hash(&mut h);
             format!("{:?}", c.speed_range).hash(&mut h);
@@ -1009,6 +1014,29 @@ mod tests {
         }
         let h2 = p.audio_render_hash();
         assert_ne!(h1, h2, "volume change must invalidate the audio hash");
+    }
+
+    #[test]
+    fn audio_render_hash_changes_on_duck_reduction_edit() {
+        // The control clip does not change when the ducking slider moves.
+        // Hashing only `duck_against` left the preview PCM stale: export
+        // used the new reduction while preview played the old one.
+        let mut p = ProjectState::default();
+        let mut clip = Clip::new_video("a.mp4", 0, 0, 1000);
+        clip.duck_against = Some(uuid::Uuid::from_u128(42));
+        clip.duck_reduction_db = -12.0;
+        let id = clip.id;
+        p.add_clip(clip);
+
+        let before = p.audio_render_hash();
+        if let Some(c) = p.clips.iter_mut().find(|c| c.id == id) {
+            c.duck_reduction_db = -30.0;
+        }
+        let after = p.audio_render_hash();
+        assert_ne!(
+            before, after,
+            "duck reduction must invalidate the audio cache"
+        );
     }
 
     #[test]
