@@ -49,6 +49,17 @@ policy (threshold, min padding, undo command) before coding.
 `EaseCurve` (`clip.rs:427`) has linear/ease-in/ease-out/ease-in-out only; no
 draggable Bezier curve editor. Larger UI job.
 
+### 4a. Optional full-depth folder scan for relink after copying between disks (user request 2026-12-19)
+
+When a project is copied from one disk to another, offer an option to scan
+**all** subfolders of the folder the user picks, not just a shallow tree.
+Current state (checked in code): `scan_folder_for_missing()`
+(`crates/core/src/commands/relink_many.rs:200`) is already recursive, but
+hard-capped at `SCAN_MAX_DEPTH = 4` levels (`:194`), first basename match wins.
+TODO: add an explicit "scan all subfolders / unlimited depth" choice in the
+relink dialog (`crates/ui/src/app.rs:15759`), keep the fast cap as default,
+and add a regression test for a media file deeper than 4 levels. Not started.
+
 ### 5. Verify auto-ducking semantics (user request 2026-12-18)
 
 Expected: selecting "auto duck against an audio clip" on a video clip lowers
