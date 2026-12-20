@@ -185,6 +185,79 @@ setup — named scenes, a source list with per-source z-order and filters,
 hotkeys, and a virtual-camera output — is a separate feature, not part of
 the A/B camera-overlay rollout.
 
+### 7. UI modernisation pass (user request 2026-12-20) — PLANNED, NOT STARTED
+
+Goal: less "system dialog", more modern editor feel — depth, motion,
+typography and subtle 3D-ish cues — WITHOUT changing editor behaviour or
+adding a renderer. Phase A/B/C as below; each phase is its own commit and
+version bump only after the user approves it.
+
+Current state (verified in code, not guessed):
+- `Theme::apply` (`crates/ui/src/theme.rs:282`) sets flat panel/window
+  fills, 6px radii, accent for selection/hyperlink, and 1px hairline
+  borders. It does not set `visuals.window_shadow`, so ordinary
+  `egui::Window` modals still get egui's default dark shadow (offset
+  [6,10], blur 8, alpha 96); toasts use `Frame::NONE` and docked panels
+  are flat.
+- `crates/ui/src/theme/tokens.rs` defines space/radius/text/anim/elev.
+  `elev::ELEV_1..3` and `elev::shadow()` are used only in the token test;
+  the only elevation token used in panels is `STROKE_HAIRLINE`. `anim` is
+  used only in the toast (`FAST`/`SLOW`) and the switch (`NORMAL`).
+- Design widgets exist (`button`, `chip`, `switch`, `segmented_control`,
+  `badge`, `loading`, `banner`, `section`), but 79 raw `ui.button(...)`
+  calls remain, so the visual language is inconsistent.
+- `LayoutMode::Default` (dock) is the shipped default
+  (`crates/core/src/settings.rs:428`). `Modern` is opt-in; its raised-card
+  bevel + cast shadow is hand-painted in `app.rs:11710-11810` and is not
+  reusable elsewhere yet.
+- Fonts: default egui Ubuntu-Light; Segoe UI/Arial/Consolas load from a
+  Windows path only; Phosphor Regular only (`app.rs:17504`). Changing the
+  family at runtime calls `ctx.set_fonts` again (`app.rs:16738`), which
+  rebuilds the font atlas — expect a one-frame hitch on that change.
+- egui 0.31 has `RectShape::brush` (texture fill) but no built-in linear
+  gradient primitive. A gradient needs a cached 1xN texture or a manual
+  `Mesh`; the manual-mesh pattern already exists at `app.rs:13379`.
+- epaint 0.31 implements shadow blur in CPU tessellation ("simple linear
+  blur in sRGBA gamma space"), re-tessellated on every repaint.
+- Repaint budget: 12 explicit `request_repaint` sites. Animated stickers
+  request 16ms frames (`app.rs:13319`), preview one-shot 30/50ms
+  (`app.rs:14092`, `:14117`), screen recording 100ms (`app.rs:14925`).
+  Idle is repaint-on-interaction; keep it that way.
+- No `PaintCallback`/shader code. `eframe` is built with `glow` only
+  (`Cargo.toml`), and the Android/remote UI paths are Kotlin/MCP, so a
+  true 3D GUI would be desktop-glow-only and would multiply GPU-variant
+  work.
+
+Options — app impact / speed / problems:
+
+| Option | App impact | Speed & performance | Potential problems | Verdict |
+|---|---|---|---|---|
+| Elevation + surface helper (use `ELEV_1..3`, factor the Modern bevel) | High: one depth language on cards, dialogs, toasts, dock | Small: a few extra rects per repaint; avoid blur on every chip | `Frame::shadow` adds margins and can clip; `egui_dock::Style` has no shadow field; the Modern zone needed a `set_min_size` workaround for empty panels; toasts use `Frame::NONE` | Do first |
+| Cached 1xN gradient texture for toolbar/header, drawn via `RectShape::brush` | Medium: removes the flat header look | Near zero if the texture is built once | Light-theme contrast; alpha over the video preview must stay readable | With the first item |
+| Typography + icon weight (bundle Inter or prefer Segoe UI; Phosphor Bold for active icons) | High: perceived quality jumps immediately | One-time font atlas build; bundled Inter adds ~0.3-0.5 MB, Phosphor Bold TTF is 484 KB | License/size check; runtime family switch causes the atlas hitch; Android falls back | Phase 1 |
+| Motion micro-interactions (hover lift, press scale, sliding tab indicator, modal scale-in, shimmer) | High perceived, zero functional change | `animate_bool_with_time` calls `request_repaint()` while in progress (egui `context.rs:2880`); marginal during preview/sticker repaints, but adds frames for 100-200ms when idle | Battery on Android; reduced-motion accessibility; per-widget IDs must be stable or animations desync | Phase 2, behind a "reduce motion" setting |
+| Curated theme presets (3-4 full palettes, not just 9 accent swatches) | Medium: instant identity change | None | Must not overwrite user edits; old settings JSON must still load via `#[serde(default)]`; untrusted-import rules must stay | Phase 3 |
+| Replace the 79 raw `ui.button` calls with `button::{primary,secondary,ghost}` | Medium: consistency and smaller future styling diff | Neutral | Large diff; enabled/hover/i18n regressions if done in one shot | Incremental, per panel |
+| True 3D GUI / custom borderless window chrome | Low for an editor | Highest: continuous repaint + GPU shader work | Glow-only `PaintCallback`; shader parity across CUDA/DirectML builds; DPI/Wayland drag; no Android parity | Do not do |
+
+Phase plan:
+1. Phase 1 "Surface": `widgets::surface` helper (shadow/bevel/gradient),
+   apply to Default dock panels, dialogs, toolbar and toasts; typography
+   and icon weight. No behaviour change.
+2. Phase 2 "Motion": shared anim helpers, stable per-widget IDs, reduce-motion
+   setting with `#[serde(default)]`, i18n in en/hr/de/es/it.
+3. Phase 3 "Identity": theme presets and a refreshed welcome/tour screen.
+
+Verification for every phase: `cargo fmt --check`, `clippy --workspace
+--all-targets`, `cargo test --workspace`, i18n parity 6/6, before/after
+screenshots in dark and light, idle repaint-rate and frame-time check on a
+long timeline, and a load test with a pre-existing settings/theme JSON.
+The ffmpeg/export graph must stay untouched.
+
+Explicit guard: do NOT change the default `LayoutMode` from `Default` to
+`Modern` without a separate, explicit user confirmation — that changes
+application behaviour, not just visuals.
+
 ### Pending decisions (already discussed, not in this plan)
 
 - Whisper GPU variant (CUDA only in `-cuda` build, CPU fallback elsewhere).
