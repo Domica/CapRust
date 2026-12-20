@@ -240,6 +240,59 @@ Options — app impact / speed / problems:
 | Replace the 79 raw `ui.button` calls with `button::{primary,secondary,ghost}` | Medium: consistency and smaller future styling diff | Neutral | Large diff; enabled/hover/i18n regressions if done in one shot | Incremental, per panel |
 | True 3D GUI / custom borderless window chrome | Low for an editor | Highest: continuous repaint + GPU shader work | Glow-only `PaintCallback`; shader parity across CUDA/DirectML builds; DPI/Wayland drag; no Android parity | Do not do |
 
+Theme safety constraints (user question 2026-12-20):
+- `Theme` is UI-only — no use outside `crates/ui` (verified: grep across
+  `crates` finds none in core/media-io/mcp/android). Keep it that way.
+- Persistence is separate: eframe storage key `theme` (`app.rs:1643`,
+  `:17140`) and manual `caprust-theme.json` export/import (`:16488`,
+  `:16516`). The sync folder writes only `caprust-settings.json`
+  (`core/src/settings.rs:725`); themes are NOT synced. A bad theme file
+  must keep the running theme, as it does today.
+- Every new field on `Theme`/`UiFontFamily` needs `#[serde(default)]` so an
+  old exported theme loads; missing keys fall back to today's defaults.
+- All new surfaces must derive colours from `ui.visuals()`,
+  `Theme::accent_color()`, `Theme::contrast_on()` or the tokens. No
+  hardcoded palette in `widgets::surface`. That is what keeps selection
+  fill/stroke, hover/active, hyperlink and the active dock tab reacting
+  to accent changes and to Dark/Light/Custom.
+- A cached gradient texture must be keyed by accent + mode and rebuilt on
+  change, otherwise stale colours survive a theme switch.
+- Theme presets are an explicit user action only. They must not silently
+  overwrite `accent`, `custom_panel`, `custom_window`, `custom_text`,
+  `track_*`, `playhead`, `waveform*` or `font_*`; store the preset choice
+  as its own field and apply it only on click.
+- Keep the existing `UiFontFamily` variants and their serde names; add
+  Inter as a new variant, never replace the default family.
+- "Reduce motion" belongs in `AppSettings` with `#[serde(default)]`, not
+  in `Theme`, so theme files stay purely visual.
+- Do not change `dock::material_style` semantics — only feed it the same
+  theme-derived colours it uses today. Default `LayoutMode` stays
+  `Default` (separate explicit guard below).
+
+Impact on other parts and performance (verified, not benchmarked yet):
+- Export/render: none. `Theme` is never read by `media-io`, `core` or the
+  ffmpeg graph; export settings JSON is unchanged.
+- MCP/remote preview: none. `RemoteSession::preview_frame`
+  (`app.rs:1433`) JPEG-encodes `player.raw_frame()`; UI chrome, shadows
+  and theme colours are not in that image. The remote APK is unaffected.
+- Android: `caprust-android` has no egui UI; it is the local engine and
+  the remote APK is an MCP controller. No theme sync, no Android paint
+  cost from these changes.
+- Timeline: visual-only but the densest paint path. Clip rects, waveform
+  bars and thumbnails are painted per frame (`app.rs:8968`, `:9232`).
+  Do NOT attach shadows/blur to clips — keep new surfaces at panel/card
+  level, otherwise tessellation scales with clip count.
+- Preview: avoid translucent full-window layers over the video texture;
+  extra alpha blending hurts readability and fill rate. Keep shadows
+  outside the video rect.
+- Settings state: a new `AppSettings` field uses serde default and the
+  existing untrusted-import rules; ffmpeg paths stay local. Theme stays
+  separate, so the settings-sync prompt is untouched.
+- Measurement to run before/after each phase: idle repaint count, frame
+  time on a ~500-clip timeline, texture memory after adding gradient/font.
+  Expect near-zero export cost, small desktop paint cost, no Android or
+  remote cost. No numbers are claimed until measured.
+
 Phase plan:
 1. Phase 1 "Surface": `widgets::surface` helper (shadow/bevel/gradient),
    apply to Default dock panels, dialogs, toolbar and toasts; typography
