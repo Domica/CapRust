@@ -1322,3 +1322,22 @@ props-frame-fixed-hint = Una cornice copre l'intera immagine. Posizione, dimensi
 set-preview-safe-zones = Mostra guide zone sicure nell'anteprima
 set-preview-safe-zones-hint = Guide per titolo e area azioni per video social 9:16. Solo modifica, non esportate.
 set-appearance-preview = Anteprima
+
+# Narration input modal (own-audio import works without Piper)
+ni-title = Narrazione - scegli una voce
+ni-no-voice = Nessuna voce Piper installata. Importa il tuo audio qui sotto o scarica una voce.
+ni-cancel = Annulla
+ni-voice-label = Voce
+ni-text-label = Testo
+ni-text-hint = Scrivi cosa deve dire la voce
+ni-synthesize = Sintetizza
+ni-import-own = Usa il mio file audio
+toast-voice-imported = Il tuo audio e stato aggiunto come clip di narrazione
+toast-voice-import-failed = Impossibile importare il tuo audio
+ni-record-live = Registra narrazione dal vivo
+ni-record-stop = Ferma registrazione
+toast-voice-recording-started = Registrazione microfono in corso...
+toast-voice-recording-saved = Registrazione aggiunta come clip audio
+toast-voice-recording-failed = Registrazione microfono non riuscita
+set-paths-voice-recordings = Cartella registrazioni vocali
+set-paths-voice-folder-auto = Predefinito: <cartella registrazioni>/voice

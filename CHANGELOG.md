@@ -2,6 +2,19 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [0.9.46] - 2026-12-20
+
+### Added
+- **Own-voice narration by import.** The 🎙 narration modal now offers "Use my own audio file" and opens even with zero Piper voices installed. Picking a WAV/MP3/M4A/AAC/FLAC/OGG/Opus file adds it to the media bin, probes its real duration, and inserts one `Clip::new_audio` at the playhead on an audio track. The existing Piper TTS path is unchanged.
+- **Live microphone narration over the preview.** The same modal offers Record live / Stop recording. A new `media-io::mic_recorder` uses the existing `cpal` dependency on the input side, writes 16-bit mono PCM WAV with a hand-written header (no new crate), and the UI inserts the finished take as one audio clip at the playhead where recording began — not where it happened to end. Preview playback is left running while recording.
+- **Configurable voice folder.** `AppSettings::voice_recordings_dir` with `effective_voice_recordings_dir()` defaults to `<recordings_dir>/voice` and is editable in Settings → Paths. It is preserved on untrusted settings import like the other machine-local capture folders.
+
+### Fixed
+- The narration modal's `ni-*` strings were referenced by the UI but absent from all five locale files, so the window showed raw keys. All ten keys are now translated in EN/HR/DE/ES/IT together with the new import/record strings.
+
+### Changed
+- Version bumped to 0.9.46 across the Rust workspace, both Android modules (`versionCode` 40), README, full_readme, docs landing page and CHANGELOG.
+
 ## [0.9.45] - 2026-12-20
 
 ### Added

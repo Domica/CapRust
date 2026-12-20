@@ -1320,3 +1320,22 @@ props-frame-fixed-hint = Okvir prekriva cijelu sliku. Polozaj, velicina i rotaci
 set-preview-safe-zones = Prikazi vodice sigurne zone u pregledu
 set-preview-safe-zones-hint = Vodici za naslov i podrucje radnji za 9:16 drustvene mreze. Samo za uredivanje - ne izvozi se.
 set-appearance-preview = Pregled
+
+# Narration input modal (own-audio import works without Piper)
+ni-title = Naracija - odaberi glas
+ni-no-voice = Nema instaliranog Piper glasa. Uvezi vlastiti audio ili preuzmi glas.
+ni-cancel = Odustani
+ni-voice-label = Glas
+ni-text-label = Tekst
+ni-text-hint = Upisi sto glas treba reci
+ni-synthesize = Sinteza
+ni-import-own = Koristi vlastitu audio datoteku
+toast-voice-imported = Tvoj audio je dodan kao klip naracije
+toast-voice-import-failed = Audio nije mogao biti uvezen
+ni-record-live = Snimi naraciju uzivo
+ni-record-stop = Zaustavi snimanje
+toast-voice-recording-started = Snimam mikrofon...
+toast-voice-recording-saved = Snimka dodana kao audio klip
+toast-voice-recording-failed = Snimanje mikrofona nije uspjelo
+set-paths-voice-recordings = Folder za snimke glasa
+set-paths-voice-folder-auto = Zadano: <folder za snimke>/voice

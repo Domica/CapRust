@@ -4,6 +4,15 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.46 (2026-12-20)
+
+- Ad hoc import of the user's own voice audio as one clip at the playhead — DONE.
+- Live microphone narration while preview plays, saved as WAV and inserted
+  as one audio clip at the take's start — DONE.
+- `voice_recordings_dir` setting (default `<recordings_dir>/voice`) — DONE.
+
+---
+
 ## Implemented in 0.9.45 (2026-12-20)
 
 - Transition easing for all transitions, not only `fade` — DONE (timestamp

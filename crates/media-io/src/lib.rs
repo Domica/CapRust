@@ -19,6 +19,7 @@ pub mod gpu_plugin;
 pub mod inference_backend;
 pub mod lama;
 pub mod mask_gen;
+pub mod mic_recorder;
 pub mod mobile_sam;
 pub mod onnx_common;
 pub mod piper;

@@ -493,6 +493,11 @@ pub struct CapRustApp {
     /// caption_rx: Some while the job runs, None otherwise.
     pub narration_rx:
         Option<std::sync::mpsc::Receiver<Result<crate::media_jobs::NarrationResult, String>>>,
+    /// Live microphone recorder, Some while a take is in progress.
+    pub voice_recorder: Option<caprust_media_io::mic_recorder::RecorderHandle>,
+    /// Playhead position at which the current take started, so the
+    /// finished WAV lands where the user heard the preview.
+    pub voice_record_start_ms: Option<u64>,
     /// Receiver for an in-flight auto-reframe analysis (Phase P2c-3b).
     pub reframe_rx:
         Option<std::sync::mpsc::Receiver<Result<crate::media_jobs::ReframeResult, String>>>,
@@ -1749,6 +1754,8 @@ impl CapRustApp {
             caption_rx: None,
             caption_job_started: None,
             narration_rx: None,
+            voice_recorder: None,
+            voice_record_start_ms: None,
             reframe_rx: None,
             reframe_job_id: None,
             bg_removal_rx: None,
@@ -4170,19 +4177,11 @@ impl CapRustApp {
         if ev.narration_clicked {
             // Refresh from disk so manually-placed Piper voices (and
             // ones added since startup) are seen without a restart.
+            // The modal always opens: it also offers "Use my own audio",
+            // which works with zero installed Piper voices.
             let models_dir = self.settings.effective_models_dir();
             self.project.models_mut().scan_local(&models_dir);
-            let any_ready = !self.project.models().ready_narration().is_empty();
-            if any_ready {
-                if self.narration_rx.is_some() {
-                    tracing::info!("narration job already in flight, ignoring click");
-                } else {
-                    self.narration_input.open = true;
-                }
-            } else {
-                self.model_prompt = Some(caprust_core::ModelKind::Narration);
-                self.model_prompt_tab = caprust_core::ModelKind::Narration;
-            }
+            self.narration_input.open = true;
         }
     }
 
@@ -4221,6 +4220,145 @@ impl CapRustApp {
         self.narration_rx = Some(rx);
         self.toast(tr("toast-narration-started"));
         tracing::info!("narration: job spawned");
+    }
+
+    /// Start a live take into the configured voice folder. Preview
+    /// playback is deliberately left running: the point is to speak
+    /// over what is being watched.
+    fn start_voice_recording(&mut self) -> Result<(), String> {
+        let dir = self.settings.effective_voice_recordings_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let path = dir.join(format!("voice-{millis}.wav"));
+        let handle = caprust_media_io::mic_recorder::start(&path).map_err(|e| format!("{e:#}"))?;
+        self.voice_recorder = Some(handle);
+        self.voice_record_start_ms = Some(self.playhead_ms);
+        self.narration_input.recording = true;
+        self.narration_input.record_elapsed_ms = Some(0);
+        self.toast(tr("toast-voice-recording-started"));
+        tracing::info!(
+            "voice recording started at {} (playhead {})",
+            path.display(),
+            self.playhead_ms
+        );
+        Ok(())
+    }
+
+    /// Poll the recorder once per frame. On completion the WAV is
+    /// imported at the playhead captured when the take started, not
+    /// at the playhead where the user happened to stop it.
+    fn drain_voice_recorder(&mut self) {
+        let elapsed = self
+            .voice_recorder
+            .as_ref()
+            .map(|r| r.elapsed().as_millis() as u64);
+        self.narration_input.recording = elapsed.is_some();
+        self.narration_input.record_elapsed_ms = elapsed;
+
+        let Some(result) = self.voice_recorder.as_mut().and_then(|r| r.try_take()) else {
+            return;
+        };
+        self.voice_recorder = None;
+        self.narration_input.recording = false;
+        self.narration_input.record_elapsed_ms = None;
+        let at_ms = self.voice_record_start_ms.take();
+        match result {
+            Ok(recording) => {
+                self.import_own_voice_audio(&recording.path, at_ms);
+                self.toast(tr("toast-voice-recording-saved"));
+            }
+            Err(e) => {
+                tracing::error!("voice recording failed: {e}");
+                self.toast_error(format!("{}: {e}", tr("toast-voice-recording-failed")));
+            }
+        }
+    }
+
+    /// Import a user-supplied audio file as one narration clip at the
+    /// current playhead. Uses the ordinary Audio clip type, so no Piper
+    /// model or narration cache is involved. The file is also added to
+    /// the media bin and probed for waveform generation.
+    fn import_own_voice_audio(&mut self, path: &std::path::Path, at_ms: Option<u64>) {
+        use caprust_core::{commands::add_media::AddMediaCommand, MediaKind};
+
+        if !path.is_file() {
+            self.toast_error(format!(
+                "{}: {}",
+                tr("toast-voice-import-failed"),
+                path.display()
+            ));
+            return;
+        }
+        let path_str = path.to_string_lossy().into_owned();
+        let cmd = AddMediaCommand::new(path_str.clone(), MediaKind::Audio);
+        if let Err(e) = self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+            self.toast_error(format!("{}: {e}", tr("toast-voice-import-failed")));
+            return;
+        }
+
+        // Probe synchronously so the clip gets a real length instead
+        // of the 3 s placeholder an unprobed media item would have.
+        let duration_ms = self
+            .ffmpeg_status
+            .ffprobe
+            .as_ref()
+            .and_then(|p| caprust_media_io::ffprobe::probe(std::path::Path::new(p), path).ok())
+            .map(|p| p.duration_ms.max(500))
+            .unwrap_or(3_000);
+        if let Some(item) = self
+            .project
+            .media_mut()
+            .items
+            .iter_mut()
+            .find(|m| m.path == path_str)
+        {
+            item.duration_ms = duration_ms;
+        }
+        let Some(item) = self
+            .project
+            .media()
+            .items
+            .iter()
+            .find(|m| m.path == path_str)
+            .cloned()
+        else {
+            self.toast_error(tr("toast-voice-import-failed"));
+            return;
+        };
+        self.job_runner.enqueue(
+            &item,
+            self.ffmpeg_status
+                .ffmpeg
+                .clone()
+                .map(std::path::PathBuf::from),
+            self.ffmpeg_status
+                .ffprobe
+                .clone()
+                .map(std::path::PathBuf::from),
+        );
+
+        let track_idx = self.ensure_audio_track();
+        let at_ms = at_ms.unwrap_or(self.playhead_ms);
+        let mut clip = caprust_core::Clip::new_audio(&path_str, track_idx, at_ms, duration_ms);
+        clip.media_id = Some(item.id);
+        clip.source_duration_ms = duration_ms;
+        let clip_id = clip.id;
+        let cmd = caprust_core::commands::ripple::RippleInsertCommand::new(clip);
+        if let Err(e) = self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+            self.toast_error(format!("{}: {e}", tr("toast-voice-import-failed")));
+            return;
+        }
+        self.selected_clips = vec![clip_id];
+        self.toast(tr("toast-voice-imported"));
+        tracing::info!(
+            "own voice imported: {} ({}ms) at {}",
+            path_str,
+            duration_ms,
+            at_ms
+        );
     }
 
     /// Kick off an auto-reframe analysis for the given clip. Requires
@@ -16431,6 +16569,7 @@ impl eframe::App for CapRustApp {
         self.drain_translate_job();
         self.drain_caption_job();
         self.drain_narration_job();
+        self.drain_voice_recorder();
         self.drain_reframe_job();
         self.drain_beat_job();
         self.drain_bg_removal_job();
@@ -16709,6 +16848,28 @@ impl eframe::App for CapRustApp {
             if let Some((voice_id, text)) = n_ev.synthesize {
                 self.start_narration_job(voice_id, text);
                 self.narration_input.open = false;
+            }
+            if n_ev.import_clicked {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter(
+                        "Audio",
+                        &["wav", "mp3", "m4a", "aac", "flac", "ogg", "opus"],
+                    )
+                    .pick_file()
+                {
+                    self.import_own_voice_audio(&path, None);
+                    self.narration_input.open = false;
+                }
+            }
+            if n_ev.record_clicked {
+                if let Some(mut recorder) = self.voice_recorder.take() {
+                    // Stop only; the WAV is written by the worker and
+                    // consumed by drain_voice_recorder on the next frame.
+                    recorder.stop();
+                    self.voice_recorder = Some(recorder);
+                } else if let Err(e) = self.start_voice_recording() {
+                    self.toast_error(format!("{}: {e}", tr("toast-voice-recording-failed")));
+                }
             }
             if n_ev.closed {
                 self.narration_input.open = false;

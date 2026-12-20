@@ -1321,3 +1321,22 @@ props-frame-fixed-hint = A full-canvas frame covers the picture. Position, scale
 set-preview-safe-zones = Show safe-zone guides in preview
 set-preview-safe-zones-hint = Title and action-area guides for 9:16 social video. Editing only - not exported.
 set-appearance-preview = Preview
+
+# Narration input modal (own-audio import works without Piper)
+ni-title = Narration - choose a voice
+ni-no-voice = No Piper voice installed. Import your own audio below, or download a voice.
+ni-cancel = Cancel
+ni-voice-label = Voice
+ni-text-label = Text
+ni-text-hint = Type what this voice should say
+ni-synthesize = Synthesize
+ni-import-own = Use my own audio file
+toast-voice-imported = Your audio was added as a narration clip
+toast-voice-import-failed = Could not import your audio
+ni-record-live = Record live narration
+ni-record-stop = Stop recording
+toast-voice-recording-started = Recording microphone...
+toast-voice-recording-saved = Recording added as an audio clip
+toast-voice-recording-failed = Microphone recording failed
+set-paths-voice-recordings = Voice recordings folder
+set-paths-voice-folder-auto = Default: <recordings folder>/voice

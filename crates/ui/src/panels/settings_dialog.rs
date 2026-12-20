@@ -946,6 +946,34 @@ fn show_paths(
             });
             ui.end_row();
 
+            ui.label(tr("set-paths-voice-recordings"));
+            ui.horizontal(|ui| {
+                let mut d = settings.voice_recordings_dir.clone().unwrap_or_default();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut d)
+                            .desired_width(280.0)
+                            .hint_text(tr("set-paths-voice-folder-auto")),
+                    )
+                    .changed()
+                {
+                    settings.voice_recordings_dir =
+                        if d.trim().is_empty() { None } else { Some(d) };
+                }
+                if button::secondary(ui, tr("new-button-browse")).clicked() {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        settings.voice_recordings_dir = Some(dir.to_string_lossy().to_string());
+                    }
+                }
+                if settings.voice_recordings_dir.is_some()
+                    && button::icon(ui, egui_phosphor::regular::X, &tr("set-backup-sync-clear"))
+                        .clicked()
+                {
+                    settings.voice_recordings_dir = None;
+                }
+            });
+            ui.end_row();
+
             ui.label(tr("set-paths-luts"));
             ui.horizontal(|ui| {
                 let mut d = settings.lut_cache_dir.clone().unwrap_or_default();

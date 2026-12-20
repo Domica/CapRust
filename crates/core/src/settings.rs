@@ -156,6 +156,10 @@ pub struct AppSettings {
     /// `effective_recordings_dir`).
     #[serde(default)]
     pub recordings_dir: Option<String>,
+    /// Optional folder for live voice recordings. None or empty =
+    /// `<recordings_dir>/voice` (see `effective_voice_recordings_dir`).
+    #[serde(default)]
+    pub voice_recordings_dir: Option<String>,
     /// Optional folder for cached custom LUT (.cube) files. None or
     /// empty = `%APPDATA%/CapRust/luts` (see `effective_lut_cache_dir`).
     #[serde(default)]
@@ -423,6 +427,7 @@ impl Default for AppSettings {
             last_synced_at: None,
             screenshots_dir: None,
             recordings_dir: None,
+            voice_recordings_dir: None,
             lut_cache_dir: None,
             clap_dir: None,
             autosave_minutes: default_autosave_minutes(),
@@ -641,6 +646,17 @@ impl AppSettings {
         default_recordings_dir()
     }
 
+    /// Resolved voice-recording path: user override, else a `voice`
+    /// subfolder of the screen-recordings directory. Never empty.
+    pub fn effective_voice_recordings_dir(&self) -> std::path::PathBuf {
+        if let Some(d) = self.voice_recordings_dir.as_ref() {
+            if !d.trim().is_empty() {
+                return std::path::PathBuf::from(d);
+            }
+        }
+        self.effective_recordings_dir().join("voice")
+    }
+
     /// Custom LUT (.cube) cache directory. Falls back to
     /// `%APPDATA%/CapRust/luts` when unset.
     pub fn effective_lut_cache_dir(&self) -> std::path::PathBuf {
@@ -766,6 +782,7 @@ impl AppSettings {
         // Capture folders are machine-local absolute paths; keep ours.
         loaded.screenshots_dir = self.screenshots_dir.take();
         loaded.recordings_dir = self.recordings_dir.take();
+        loaded.voice_recordings_dir = self.voice_recordings_dir.take();
         *self = loaded;
     }
 
@@ -1295,6 +1312,28 @@ mod tests {
     }
 
     #[test]
+    fn voice_recordings_dir_defaults_to_recordings_subfolder() {
+        let s = AppSettings {
+            recordings_dir: Some("D:/rec".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.effective_voice_recordings_dir(),
+            std::path::PathBuf::from("D:/rec").join("voice")
+        );
+
+        let custom = AppSettings {
+            recordings_dir: Some("D:/rec".into()),
+            voice_recordings_dir: Some("D:/voice".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            custom.effective_voice_recordings_dir(),
+            std::path::PathBuf::from("D:/voice")
+        );
+    }
+
+    #[test]
     fn capture_dir_override_wins_blank_falls_back() {
         let s = AppSettings {
             screenshots_dir: Some("D:/shots".into()),
@@ -1316,16 +1355,19 @@ mod tests {
         let mut local = AppSettings {
             screenshots_dir: Some("D:/shots".into()),
             recordings_dir: Some("D:/rec".into()),
+            voice_recordings_dir: Some("D:/voice".into()),
             ..Default::default()
         };
         let loaded = AppSettings {
             screenshots_dir: Some("/tmp/evil".into()),
             recordings_dir: None,
+            voice_recordings_dir: None,
             ..Default::default()
         };
         local.replace_from_untrusted(loaded);
         assert_eq!(local.screenshots_dir.as_deref(), Some("D:/shots"));
         assert_eq!(local.recordings_dir.as_deref(), Some("D:/rec"));
+        assert_eq!(local.voice_recordings_dir.as_deref(), Some("D:/voice"));
     }
 
     #[test]

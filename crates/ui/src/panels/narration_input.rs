@@ -2,7 +2,9 @@
 //!
 //! Shown when the user clicks 🎙 in the timeline toolbar. On Synthesize,
 //! the modal closes and the caller spawns a narration job with the
-//! returned text + voice_id.
+//! returned text + voice_id. "Use my own audio" is always available,
+//! including when no Piper voice is installed: the caller opens a file
+//! picker and imports the chosen file as a normal audio clip.
 
 use crate::i18n_helper::tr;
 use crate::theme::tokens::space;
@@ -16,12 +18,21 @@ pub struct NarrationInputState {
     pub text: String,
     /// Selected voice model id, empty = use first ready voice.
     pub voice_id: String,
+    /// True while the live microphone recorder is running.
+    pub recording: bool,
+    /// Wall-clock length of the current recording, set by the app
+    /// while the modal is open.
+    pub record_elapsed_ms: Option<u64>,
 }
 
 #[derive(Default)]
 pub struct NarrationInputEvents {
     /// User clicked Synthesize. Some((voice_id, text)).
     pub synthesize: Option<(String, String)>,
+    /// User clicked "Use my own audio". The caller opens the picker.
+    pub import_clicked: bool,
+    /// User toggled live microphone recording.
+    pub record_clicked: bool,
     /// User clicked Cancel, closed the window, or pressed Esc.
     pub closed: bool,
 }
@@ -59,6 +70,30 @@ pub fn show(
         .default_height(320.0)
         .anchor(Align2::CENTER_CENTER, egui::Vec2::ZERO)
         .show(ctx, |ui| {
+            // Own-audio import is deliberately independent of Piper:
+            // it stays available with zero installed narration models.
+            ui.horizontal(|ui| {
+                if button::secondary(ui, tr("ni-import-own")).clicked() {
+                    ev.import_clicked = true;
+                }
+                let label = if state.recording {
+                    tr("ni-record-stop")
+                } else {
+                    tr("ni-record-live")
+                };
+                if button::secondary(ui, &label).clicked() {
+                    ev.record_clicked = true;
+                }
+                if state.recording {
+                    if let Some(ms) = state.record_elapsed_ms {
+                        ui.label(format!("{:.1}s", ms as f64 / 1000.0));
+                    }
+                }
+            });
+            ui.add_space(space::XS);
+            ui.separator();
+            ui.add_space(space::XS);
+
             if ready_voices.is_empty() {
                 ui.label(
                     RichText::new(tr("ni-no-voice"))
