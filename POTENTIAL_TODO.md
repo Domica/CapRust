@@ -185,7 +185,7 @@ setup — named scenes, a source list with per-source z-order and filters,
 hotkeys, and a virtual-camera output — is a separate feature, not part of
 the A/B camera-overlay rollout.
 
-### 7. UI modernisation pass (user request 2026-12-20) — PLANNED, NOT STARTED
+### 7. UI modernisation pass (user request 2026-12-20) — PHASE 1 IMPLEMENTED (unreleased)
 
 Goal: less "system dialog", more modern editor feel — depth, motion,
 typography and subtle 3D-ish cues — WITHOUT changing editor behaviour or
@@ -296,7 +296,8 @@ Impact on other parts and performance (verified, not benchmarked yet):
 Phase plan:
 1. Phase 1 "Surface": `widgets::surface` helper (shadow/bevel/gradient),
    apply to Default dock panels, dialogs, toolbar and toasts; typography
-   and icon weight. No behaviour change.
+   and icon weight. No behaviour change. STATUS 2026-12-20: implemented in
+   the working tree (unreleased); phases 2/3 still planned.
 2. Phase 2 "Motion": shared anim helpers, stable per-widget IDs, reduce-motion
    setting with `#[serde(default)]`, i18n in en/hr/de/es/it.
 3. Phase 3 "Identity": theme presets and a refreshed welcome/tour screen.

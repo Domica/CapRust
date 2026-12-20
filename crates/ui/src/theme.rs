@@ -350,6 +350,10 @@ impl Theme {
 
         let border = darken(v.window_fill, 0.85);
         v.window_stroke = Stroke::new(1.0_f32, border);
+        // Dialogs get the same elevation tier as every other floating
+        // surface. The token supplies the geometry and a theme-agnostic
+        // black alpha, so accent / Dark / Light / Custom keep working.
+        v.window_shadow = tokens::elev::shadow(tokens::elev::ELEV_3);
 
         ctx.set_visuals(v);
         tokens::apply_style(ctx);
@@ -483,6 +487,45 @@ mod theme_tests {
             let c = t.clip_border_color(kind);
             assert_eq!((c.r(), c.g(), c.b()), (10, 20, 30));
         }
+    }
+
+    #[test]
+    fn dialog_shadow_uses_elevation_token_in_every_mode() {
+        let ctx = egui::Context::default();
+        let expected = tokens::elev::shadow(tokens::elev::ELEV_3);
+        for mode in ThemeMode::all() {
+            Theme {
+                mode,
+                ..Theme::default()
+            }
+            .apply(&ctx);
+            let got = ctx.style().visuals.window_shadow;
+            assert_eq!(got.offset, expected.offset);
+            assert_eq!(got.blur, expected.blur);
+            assert_eq!(got.spread, expected.spread);
+            assert_eq!(got.color, expected.color);
+        }
+    }
+
+    #[test]
+    fn legacy_theme_json_loads_and_applies_new_surfaces() {
+        // Only the five fields an old `caprust-theme.json` had. Every
+        // later field is serde-defaulted, so adding surface tokens must
+        // never make an exported theme unreadable.
+        let json = r#"{
+            "mode": "Dark",
+            "accent": [59, 130, 246],
+            "custom_panel": [24, 24, 27],
+            "custom_window": [24, 24, 27],
+            "custom_text": [230, 230, 230]
+        }"#;
+        let theme: Theme = serde_json::from_str(json).expect("legacy theme must load");
+        let ctx = egui::Context::default();
+        theme.apply(&ctx);
+        assert_eq!(
+            ctx.style().visuals.window_shadow.color,
+            tokens::elev::shadow(tokens::elev::ELEV_3).color
+        );
     }
 
     #[test]

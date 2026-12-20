@@ -392,8 +392,9 @@ pub fn material_style(ctx: &egui::Context, theme: &crate::theme::Theme) -> egui_
     let hairline = egui::Color32::from_gray(58);
     let hover_text = egui::Color32::from_gray(225);
 
-    // Outer surface: slight rounding, 1px hairline border.
-    style.main_surface_border_rounding = radius::cr(radius::MD);
+    // Outer surface: slight rounding, 1px hairline border. The radius
+    // now comes from the same token as every other card in the app.
+    style.main_surface_border_rounding = radius::cr(radius::LG);
     style.main_surface_border_stroke = egui::Stroke::new(elev::STROKE_HAIRLINE, hairline);
     style.dock_area_padding = None;
 
@@ -402,7 +403,9 @@ pub fn material_style(ctx: &egui::Context, theme: &crate::theme::Theme) -> egui_
     style.tab_bar.bg_fill = panel_fill.gamma_multiply(0.72);
     style.tab_bar.height = 30.0;
     style.tab_bar.corner_radius = egui::CornerRadius::ZERO;
-    style.tab_bar.hline_color = hairline;
+    // A dim accent line under the tab strip ties the dock to whatever
+    // accent the user picked, without changing tab hit areas or layout.
+    style.tab_bar.hline_color = accent.gamma_multiply(0.45);
     style.tab_bar.fill_tab_bar = false;
     style.tab_bar.show_scroll_bar_on_overflow = false;
 

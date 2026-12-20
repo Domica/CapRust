@@ -93,7 +93,9 @@ fn icon_toggle(ui: &mut Ui, icon: &str, tooltip: &str, active: bool, enabled: bo
         rect.center(),
         egui::Align2::CENTER_CENTER,
         icon,
-        egui::FontId::proportional(text::L),
+        // Active tools read heavier without changing their geometry;
+        // the glyph comes from the same Phosphor set, only bolder.
+        crate::widgets::surface::icon_font_id(text::L, active),
         icon_color,
     );
 

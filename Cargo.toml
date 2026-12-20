@@ -28,7 +28,7 @@ eframe = { version = "0.31", default-features = false, features = [
     "wayland",
     "x11",
 ] }
-egui-phosphor = "0.9"
+egui-phosphor = { version = "0.9", features = ["regular", "bold"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 uuid = { version = "1", features = ["v4", "serde"] }

@@ -2,6 +2,14 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [Unreleased]
+
+### Added
+- **UI modernisation, phase 1 ("Surface").** New `widgets::surface` helpers derive elevation, gradients, bevels and icon weight from the active theme tokens. Dialogs use the shared elevation tier, toasts get a real fading shadow, the top toolbar gets a cached-free four-vertex gradient, and active timeline tools use a bold Phosphor face. The Modern layout now calls the shared bevel helper instead of its own copy. No behaviour, theme-persistence, i18n, export-graph or repaint changes.
+
+### Notes
+- Costs: one 1xN mesh per toolbar repaint, panel-level shadows only, no per-clip tessellation, and about 0.5 MB more binary for the bold icon font. "Reduce motion", theme presets and the 79 raw `ui.button` cleanups remain planned for later phases; the default `LayoutMode` is still `Default`.
+
 ## [0.9.47] - 2026-12-20
 
 ### Added

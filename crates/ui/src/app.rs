@@ -3713,6 +3713,31 @@ impl CapRustApp {
     // ---------------------------------------------------------------
     fn show_toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            // A subtle top-to-bottom wash gives the chrome a surface
+            // instead of a flat system-grey strip. Four mesh vertices
+            // per repaint; no texture cache, so a theme switch cannot
+            // leave stale colours behind.
+            let panel_margin = egui::Frame::side_top_panel(ui.style()).inner_margin;
+            let rect = ui.max_rect().expand2(egui::vec2(
+                panel_margin.left as f32,
+                panel_margin.top as f32,
+            ));
+            let visuals = ui.visuals();
+            let top = visuals.panel_fill.gamma_multiply(1.12);
+            let bottom = visuals.panel_fill.gamma_multiply(0.90);
+            let painter = ui.painter_at(rect);
+            crate::widgets::surface::paint_gradient(&painter, rect, top, bottom);
+            painter.line_segment(
+                [
+                    egui::pos2(rect.left(), rect.bottom() - 0.5),
+                    egui::pos2(rect.right(), rect.bottom() - 0.5),
+                ],
+                egui::Stroke::new(
+                    elev::STROKE_HAIRLINE,
+                    self.theme.accent_color().gamma_multiply(0.35),
+                ),
+            );
+
             ui.horizontal(|ui| {
                 ui.label(format!(
                     "Clips: {} | Media: {} | Tracks: {} | {} | {}",
@@ -7756,32 +7781,38 @@ impl CapRustApp {
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-12.0 + dx, y))
                 .default_width(320.0)
                 .show(ctx, |ui| {
-                    let inner = egui::Frame::new()
-                        .fill(toast_fill)
-                        .stroke(border)
-                        .corner_radius(radius::cr(radius::LG))
-                        .inner_margin(egui::Margin::symmetric(space::L as i8, space::M_PLUS as i8))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label(
-                                    egui::RichText::new(&t.text)
-                                        .size(13.0)
-                                        .color(egui::Color32::from_gray(235).gamma_multiply(alpha)),
-                                );
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button(ph::X).clicked() {
-                                            dismiss = Some(i);
-                                        }
-                                    },
-                                );
-                            });
+                    let inner = crate::widgets::surface::elevated_frame(
+                        ui,
+                        crate::widgets::surface::Level::Floating,
+                    )
+                    .fill(toast_fill)
+                    .stroke(border)
+                    // The shadow fades with the toast; a full-alpha
+                    // shadow under a fading card reads as a grey smudge.
+                    .shadow(crate::widgets::surface::fade_shadow(
+                        crate::widgets::surface::shadow(crate::widgets::surface::Level::Floating),
+                        alpha,
+                    ))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                egui::RichText::new(&t.text)
+                                    .size(13.0)
+                                    .color(egui::Color32::from_gray(235).gamma_multiply(alpha)),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if ui.button(ph::X).clicked() {
+                                        dismiss = Some(i);
+                                    }
+                                },
+                            );
                         });
+                    });
 
-                    // 1px accent line along the top edge: a cheap
-                    // fake drop shadow that reads as "this is on
-                    // top of the editor".
+                    // 1px accent line along the top edge, on top of
+                    // the real elevation shadow from the surface helper.
                     let rect = inner.response.rect;
                     ui.painter().line_segment(
                         [
@@ -11719,9 +11750,6 @@ impl CapRustApp {
         // The lit edge is the card's own fill pushed towards white rather
         // than a theme colour, so it stays visible in both light and dark.
         let card_fill = ui.style().visuals.extreme_bg_color.gamma_multiply(1.06);
-        let lit = card_fill.gamma_multiply(1.9);
-        let shade = card_fill.gamma_multiply(0.35);
-        let accent_edge = accent.gamma_multiply(0.85);
         let rounding = egui::CornerRadius::same(10);
         const RAISED: f32 = 2.0;
 
@@ -11800,25 +11828,9 @@ impl CapRustApp {
         // of them still gives the raised edge.
         let rect = outer.response.rect;
         let painter = ui.painter_at(rect);
-        painter.rect_filled(rect.expand(0.5), rounding, shade.gamma_multiply(0.45));
-        painter.rect_stroke(
-            rect,
-            rounding,
-            egui::Stroke::new(1.5, accent_edge),
-            egui::StrokeKind::Middle,
-        );
-        painter.rect_stroke(
-            rect.translate(egui::vec2(-RAISED, -RAISED)),
-            rounding,
-            egui::Stroke::new(1.5, lit),
-            egui::StrokeKind::Inside,
-        );
-        painter.rect_stroke(
-            rect.translate(egui::vec2(RAISED, RAISED)),
-            rounding,
-            egui::Stroke::new(1.5, shade),
-            egui::StrokeKind::Inside,
-        );
+        // Shared with any other raised surface so the Modern layout and
+        // the new card frames use exactly the same three-part edge.
+        crate::widgets::surface::bevel(&painter, rect, rounding, card_fill, accent, RAISED);
     }
 
     /// The zone's title strip.
@@ -16282,6 +16294,7 @@ impl CapRustApp {
             .open(&mut open)
             .resizable(false)
             .collapsible(false)
+            .frame(crate::widgets::surface::dialog_frame(&ctx.style()))
             .default_width(430.0)
             .show(ctx, |ui| {
                 let ev = crate::panels::welcome::show(ui);
@@ -16352,6 +16365,7 @@ impl CapRustApp {
             .open(&mut open)
             .resizable(false)
             .collapsible(false)
+            .frame(crate::widgets::surface::dialog_frame(&ctx.style()))
             .default_width(640.0)
             .min_width(640.0)
             .min_height(700.0)
@@ -17504,6 +17518,9 @@ fn starting_modern_state(settings: &caprust_core::AppSettings) -> ModernState {
 fn setup_phosphor_fonts(ctx: &egui::Context, family: crate::theme::UiFontFamily) {
     let mut fonts = egui::FontDefinitions::default();
     egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    // Active timeline icons use a named bold face; regular icons stay
+    // in Proportional exactly as before.
+    crate::widgets::surface::add_phosphor_bold(&mut fonts);
 
     // Optional system font as the highest-priority face in the
     // Proportional family. The named key is inserted at position 0

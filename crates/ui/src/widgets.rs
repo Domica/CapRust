@@ -14,6 +14,7 @@ pub mod loading;
 pub mod property;
 pub mod section;
 pub mod segmented_control;
+pub mod surface;
 pub mod switch;
 pub mod toolbar;
 pub mod tooltip_rich;
