@@ -115,6 +115,55 @@ Clarify semantics for the user: ducking attenuates (default -12 dB, slider
 -40..-1), it does not fully mute. For "only the audio clip is heard", use
 SeparateAudioCommand (`audio_detached = true`) instead.
 
+### 6. Phone as a camera overlay (user request 2026-12-20)
+
+Goal: use the phone as a webcam-style picture-in-picture / reaction bubble
+over the main video, Twitch- or TikTok-style. Size must be adjustable, and
+placement must offer left / right / top / bottom plus the four diagonal
+corners. NOT STARTED — do not code until the user chooses the transport.
+
+Current state (checked in code, not guessed):
+- There is no video capture device input. The Android editor shows a JPEG
+  preview frame produced by the local daemon; the remote APK is an MCP
+  controller that pulls preview frames from the desktop. Both Android
+  manifests only request `INTERNET`, not `CAMERA` / `RECORD_AUDIO`.
+- There is no `dshow`, `v4l2`, `avfoundation`, RTSP/RTP or WebRTC input path
+  in `media-io`. The only device input added so far is audio:
+  `mic_recorder` from 0.9.46.
+- Overlay compositing already exists: `OverlayPlacement`
+  (`crates/core/src/clip.rs:856`) with `scale`, `x`, `y`, `aspect`,
+  `rotation`, `animation` and `full_frame`; `TrackKind::Overlay`; preview
+  drag handles; and the shared export graph's
+  `overlay=x=(W-w)*x:y=(H-h)*y` with z-order (`export_graph.rs:572`,
+  `:1085-1216`). `x`/`y` are fractions of the overlay's *travel*, not of
+  the frame, so corner/edge presets must be solved through
+  `OverlayPlacement::at_centre` / `centre`, not written as raw 0/1 values.
+
+MVP path:
+1. Decide the phone feed transport:
+   a. Simplest and robust: phone records camera to a local file, then the
+      existing import path inserts it as one overlay clip. Live preview
+      while recording would still show the desktop project only.
+   b. Live: phone publishes the camera over LAN (RTSP/WebRTC/MJPEG) to the
+      desktop and the desktop records that stream to a media file while
+      capture runs. Preview and export consume the recorded clip; a live
+      unrecorded socket input inside the ffmpeg export graph is a much
+      larger change and should not be the first version.
+2. Store the take under a sibling of the voice folder, e.g.
+   `<recordings_dir>/camera`, editable in Settings → Paths and preserved
+   on untrusted settings import the same way as `voice_recordings_dir`.
+3. Generate an `OverlayPlacement` for the inserted clip and expose a size
+   slider plus nine anchors (left, right, top, bottom, centre, TL, TR, BL,
+   BR) alongside the existing preview drag. Optional v2: circular/rounded
+   mask and border for the reaction-bubble look.
+4. Decide whether the phone microphone travels with the camera stream; if
+   it does, insert it as a separate audio clip next to the video overlay.
+5. Android permissions (CAMERA, optionally RECORD_AUDIO) and the desktop
+   pairing/LAN flow need an explicit review before any coding.
+6. Tests: `at_centre`/`frame_box` for all nine anchors, placement survival
+   through save/load, and a preview/export filtergraph regression for a
+   scaled corner overlay.
+
 ### Pending decisions (already discussed, not in this plan)
 
 - Whisper GPU variant (CUDA only in `-cuda` build, CPU fallback elsewhere).
