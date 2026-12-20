@@ -610,8 +610,12 @@ mod theme_tests {
 
     #[test]
     fn apply_never_reapplies_a_stored_preset() {
-        let mut t = Theme::default();
-        t.preset = ThemePreset::Violet; // metadata only, no apply_to()
+        // Metadata only: no apply_to() call, so this must not change the
+        // accent that apply() reads.
+        let t = Theme {
+            preset: ThemePreset::Violet,
+            ..Theme::default()
+        };
         let ctx = egui::Context::default();
         t.apply(&ctx);
         assert_eq!(

@@ -67,8 +67,10 @@ mod tests {
     /// animation manager actually progresses between calls.
     fn run_frame<F: FnOnce(&mut egui::Ui)>(ctx: &Context, time: f64, f: F) {
         let mut f = Some(f);
-        let mut input = egui::RawInput::default();
-        input.time = Some(time);
+        let input = egui::RawInput {
+            time: Some(time),
+            ..Default::default()
+        };
         let _ = ctx.run(input, |ctx| {
             if let Some(f) = f.take() {
                 CentralPanel::default().show(ctx, f);
