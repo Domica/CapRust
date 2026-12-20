@@ -8,6 +8,14 @@ Easing on every transition, audio EQ presets, and five more sticker animations.
 - **Audio EQ presets** in Clip properties → Sound: Off, Voice, Podcast and Music. Each preset maps to a fixed ffmpeg `equalizer` chain after denoise/boost/normalize and before telephone/bass/echo/chipmunk. Changing the preset is one undo step; projects saved before 0.9.45 keep their original audio path.
 - **Five more sticker animations in the picker**: Fade in, Fade out and Swing (all timed from the sticker's own position and length on the timeline), plus Float and Pulse, which were already rendered but missing from the selector.
 
+## Also included since v0.9.43
+
+No public `v0.9.44` release was published, so this release also carries the 0.9.44 work:
+
+- **Saved effect stacks** in Clip properties: name, save, apply and delete a stack with the clip's effects, per-effect strengths and transition length in one undoable step.
+- **Editable effect strength** (0–4) for every applied effect.
+- **Three title text animations**: Typewriter, Fade In/Out and Bounce (captions keep their libass karaoke reveal).
+
 ## Changed
 
 - All five UI languages (EN, HR, DE, ES, IT) updated; i18n parity remains 6/6.
