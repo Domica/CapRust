@@ -4,6 +4,17 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.45 (2026-12-20)
+
+- Transition easing for all transitions, not only `fade` — DONE (timestamp
+  warp via `setpts` + `fps`; `Linear` stays byte-identical).
+- Audio EQ presets (none/voice/podcast/music) in Clip properties → Sound,
+  undoable, shared preview/export filtergraph — DONE.
+- More sticker animations: `fade_in`, `fade_out`, `swing`, plus the already
+  rendered but unexposed `float` and `pulse` now in the picker — DONE.
+
+---
+
 ## Implemented in 0.9.44 (2026-12-20)
 
 - Custom effect presets (save/apply/delete effect stacks with strengths and

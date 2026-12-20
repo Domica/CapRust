@@ -12191,6 +12191,7 @@ impl CapRustApp {
                                 PendingEdit::AudioBass(v) => cmd.audio_bass(v),
                                 PendingEdit::AudioEcho(v) => cmd.audio_echo(v),
                                 PendingEdit::AudioChipmunk(v) => cmd.audio_chipmunk(v),
+                                PendingEdit::AudioEq(v) => cmd.audio_eq(v),
                                 PendingEdit::TrimStart(v) => cmd.start_time_ms(v),
                                 PendingEdit::TrimDuration(v) => cmd.duration_ms(v),
                                 PendingEdit::TrackIndex(v) => cmd.track_index(v),

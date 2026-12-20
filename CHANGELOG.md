@@ -2,6 +2,18 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [0.9.45] - 2026-12-20
+
+### Added
+- **Easing on every transition.** `transition_in_easing` / `transition_out_easing` now warp the clip's timestamps inside the transition window for `fade` and all 59 xfade presets (slide, wipe, zoom, circle, ...), not just the fade arm. The shipped ffmpeg has no `fade=curve=` option, so a `setpts` warp with `pow`/`cos` easing and an `fps` stage after it restores monotonic timestamps (validated on real ffmpeg output). `EaseCurve::Linear` emits no extra filters, so old projects keep a byte-identical filtergraph. Both the single-clip fade edges and the tail fade use the out easing.
+- **Audio EQ presets.** New `Clip::audio_eq` (`none`, `voice`, `podcast`, `music`) with a combo in Clip properties → Sound, an undoable `SetClipCommand::audio_eq`, and fixed ffmpeg `equalizer` chains in the shared preview/export graph. EQ runs after denoise/voice-boost/normalize and before the creative voice FX (telephone/bass/echo/chipmunk). `serde(default)` keeps older projects on the original audio path; smoke-tested with the shipped ffmpeg.
+- **Five more sticker animations in the picker.** `fade_in`, `fade_out` and `swing` were added to `sticker_animation_fragment` and all three are timed from the run's own start/length on the global timeline (a sticker placed at 2 s now fades in at 2 s, out at its own end, and swings from its own beginning). `float` and `pulse` already existed in the renderer but were missing from the UI selector; both are now offered too. All nine picker IDs have a render fragment, guarded by a test.
+
+### Changed
+- All five UI locales (EN, HR, DE, ES, IT) gained the EQ and sticker-animation strings; i18n parity remains 6/6.
+- Stale comments in `SetClipCommand` that said easing only applied to `fade` were corrected to describe the timestamp-warp path used for every xfade preset.
+- Version bumped to 0.9.45 across the Rust workspace, both Android modules (`versionCode` 39), README, full_readme, docs landing page and CHANGELOG.
+
 ## [0.9.44] - 2026-12-20
 
 ### Added

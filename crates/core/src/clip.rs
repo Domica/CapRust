@@ -721,6 +721,24 @@ impl Default for TextMotion {
     }
 }
 
+/// Broad 3-band EQ shape applied to a clip's audio.
+///
+/// Stored as a preset rather than three free gain values so the
+/// settings are understandable in the UI and render to one ffmpeg
+/// `equalizer` chain per clip.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AudioEqPreset {
+    #[default]
+    None,
+    /// Gentle presence lift for speech: cut rumble, mild 3 kHz boost.
+    Voice,
+    /// Wider, flatter voice curve for podcasts.
+    Podcast,
+    /// Mild smile for mixed music: more lows and highs.
+    Music,
+}
+
 /// Procedural text effect. Period in seconds; amount scales the
 /// amplitude for effects that have one (blink ignores it).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -1136,8 +1154,9 @@ pub struct Clip {
     #[serde(default)]
     pub transition_out: Option<String>,
     /// Easing applied to the in transition's interpolation curve.
-    /// Only meaningful for transitions that support easing (currently
-    /// `fade`; slide/wipe/zoom still use ffmpeg's linear ramp).
+    /// Rendered by warping timestamps inside the transition window,
+    /// so it works for `fade` and every xfade preset (slide, wipe,
+    /// zoom, ...). `Linear` keeps the old filtergraph byte-identical.
     /// `Linear` matches the pre-feature behaviour, so old projects
     /// load unchanged.
     #[serde(default)]
@@ -1213,6 +1232,10 @@ pub struct Clip {
     /// the audio slightly; a fun effect, not sample-accurate.
     #[serde(default)]
     pub audio_chipmunk: bool,
+    /// Broad 3-band EQ. Runs with the corrective stages, before
+    /// the creative voice FX. `None` emits no filter.
+    #[serde(default)]
+    pub audio_eq: AudioEqPreset,
     /// Volume automation curve. Empty = static `volume_db`. Non-empty
     /// = piecewise-linear in dB between sorted keyframes, held flat
     /// before the first and after the last.
@@ -1348,6 +1371,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1410,6 +1434,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1472,6 +1497,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1538,6 +1564,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1610,6 +1637,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1680,6 +1708,7 @@ impl Clip {
             audio_bass: false,
             audio_echo: false,
             audio_chipmunk: false,
+            audio_eq: AudioEqPreset::default(),
             volume_keyframes: Vec::new(),
             duck_against: None,
             duck_reduction_db: -12.0,
@@ -1857,6 +1886,45 @@ mod text_motion_tests {
         let s = serde_json::to_string(&ct).expect("test unwrap");
         let back: ClipType = serde_json::from_str(&s).expect("test unwrap");
         assert_eq!(back, ct);
+    }
+}
+
+#[cfg(test)]
+mod audio_eq_tests {
+    use super::*;
+
+    #[test]
+    fn audio_eq_preset_serde_is_snake_case() {
+        assert_eq!(
+            serde_json::to_string(&AudioEqPreset::None).expect("test unwrap"),
+            "\"none\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AudioEqPreset::Voice).expect("test unwrap"),
+            "\"voice\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AudioEqPreset::Podcast).expect("test unwrap"),
+            "\"podcast\""
+        );
+        assert_eq!(
+            serde_json::to_string(&AudioEqPreset::Music).expect("test unwrap"),
+            "\"music\""
+        );
+    }
+
+    #[test]
+    fn old_clip_json_defaults_to_no_eq() {
+        // Projects saved before 0.9.45 have no audio_eq key. serde(default)
+        // must keep them on the original, unfiltered audio path.
+        let mut value = serde_json::to_value(Clip::new_video("a.mp4", 0, 0, 1000))
+            .expect("serialize default clip");
+        value
+            .as_object_mut()
+            .expect("clip serializes to an object")
+            .remove("audio_eq");
+        let clip: Clip = serde_json::from_value(value).expect("deserialize old clip");
+        assert_eq!(clip.audio_eq, AudioEqPreset::None);
     }
 }
 

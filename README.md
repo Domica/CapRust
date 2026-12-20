@@ -9,7 +9,7 @@
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.44-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.45-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -31,7 +31,7 @@
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.44-win64-setup.exe`.
+1. Run `CapRust-0.9.45-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -167,6 +167,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.45** | 2026-12-20 | Transition easing on every transition (linear/ease-in/ease-out/ease-in-out via timestamp warping, including slide/wipe/zoom xfades), audio EQ presets (Off/Voice/Podcast/Music) and five new sticker animations (fade in, fade out, swing, plus float and pulse now exposed in the picker). All five UI languages updated. |
 | **0.9.44** | 2026-12-20 | Saved effect stacks in Clip properties (name, save, apply, delete; effects with editable strength, filter effects and transition length in one undoable step) and three new title text animations: typewriter, fade in/out and bounce. All five UI languages updated. |
 | **0.9.43** | 2026-12-18 | Full-canvas decorative frames (transparent-centre PNGs at 9:16 / 16:9 / 1:1) as a new Frames asset tab with their own core placement, preview and export path; optional safe-zone guides in the preview (title/action lines, not exported). Also ships the ducking preview-cache and picker fixes, dependency/RustSec patches (`serde_json` 1.0.157, `ringbuf` 0.5.2), a no-argument MCP server fallback, and a privacy policy + homepage metadata for directory listings |
 | **0.9.42** | 2026-12-18 | Security/trust: `zip` upgraded 2.4.2 → 9.9.0 (critical + high + 3 low CVEs removed, only 9.9.0 in the lockfile); all four MCP tool hints now declared literally in each of the 28 tool definitions so static checkers (M8ven) see them; drift guard assertions. All test suites and CI green |

@@ -194,6 +194,9 @@ pub enum PendingEdit {
     AudioEcho(bool),
     /// Chipmunk pitch-up on this clip's audio.
     AudioChipmunk(bool),
+    /// Broad 3-band EQ shape. Rendered after normalize, before the
+    /// creative voice FX. `None` keeps the original audio path.
+    AudioEq(caprust_core::clip::AudioEqPreset),
     /// Set or clear the chroma-key spec on the selected clip.
     /// Some(spec) = enable keying, None = disable.
     ChromaKey(Option<caprust_core::clip::ChromaKeySpec>),
@@ -2713,6 +2716,42 @@ fn show_sound(ui: &mut Ui, clip: &Clip, state: &mut PropertiesState, project: &P
     if switch::switch_labeled(ui, &mut chipmunk, tr("props-sound-chipmunk")).changed() {
         state.pending.push(PendingEdit::AudioChipmunk(chipmunk));
     }
+
+    // Broad EQ: three named shapes instead of free gain controls, so
+    // the setting is understandable and maps to one ffmpeg chain.
+    use caprust_core::clip::AudioEqPreset;
+    let current_eq = clip.audio_eq;
+    let eq_label = match current_eq {
+        AudioEqPreset::None => tr("props-sound-eq-none"),
+        AudioEqPreset::Voice => tr("props-sound-eq-voice"),
+        AudioEqPreset::Podcast => tr("props-sound-eq-podcast"),
+        AudioEqPreset::Music => tr("props-sound-eq-music"),
+    };
+    let mut pending_eq: Option<AudioEqPreset> = None;
+    ui.horizontal(|ui| {
+        ui.label(tr("props-sound-eq"));
+        egui::ComboBox::from_id_salt("audio_eq_combo")
+            .selected_text(eq_label)
+            .width(130.0)
+            .show_ui(ui, |ui| {
+                for (preset, key) in [
+                    (AudioEqPreset::None, "props-sound-eq-none"),
+                    (AudioEqPreset::Voice, "props-sound-eq-voice"),
+                    (AudioEqPreset::Podcast, "props-sound-eq-podcast"),
+                    (AudioEqPreset::Music, "props-sound-eq-music"),
+                ] {
+                    if ui.selectable_label(current_eq == preset, tr(key)).clicked()
+                        && current_eq != preset
+                    {
+                        pending_eq = Some(preset);
+                    }
+                }
+            });
+    });
+    if let Some(v) = pending_eq {
+        state.pending.push(PendingEdit::AudioEq(v));
+    }
+
     ui.add_space(space::XS);
     if button::secondary(ui, tr("props-sound-beats")).clicked() {
         state.pending.push(PendingEdit::StartBeatAnalysis);
@@ -2869,7 +2908,7 @@ fn show_effects(
 
                 // Easing row for the in transition. Visible only when
                 // there is a transition, and only enabled for the
-                // transitions that support easing (currently `fade`).
+                // all transitions, now that easing is a timestamp warp.
                 if clip.transition_in.is_some() {
                     ui.label(tr("props-transition-easing"));
                     let supports_easing = clip.transition_in.as_deref() == Some("fade");
@@ -3556,9 +3595,14 @@ fn show_sticker_placement(
     let anims = [
         None,
         Some("pop"),
+        Some("fade_in"),
+        Some("fade_out"),
         Some("bounce"),
+        Some("swing"),
         Some("spin"),
         Some("drift"),
+        Some("float"),
+        Some("pulse"),
     ];
     egui::ComboBox::from_label(tr("props-sticker-animation"))
         .selected_text(
@@ -3607,6 +3651,9 @@ fn sticker_anim_name(id: &str) -> String {
         "drift" => tr("props-sticker-anim-drift").to_string(),
         "float" => tr("props-sticker-anim-float").to_string(),
         "pulse" => tr("props-sticker-anim-pulse").to_string(),
+        "fade_in" => tr("props-sticker-anim-fade-in").to_string(),
+        "fade_out" => tr("props-sticker-anim-fade-out").to_string(),
+        "swing" => tr("props-sticker-anim-swing").to_string(),
         other => other.to_string(),
     }
 }

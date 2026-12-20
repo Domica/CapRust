@@ -51,6 +51,9 @@ pub struct SetClipCommand {
     pub audio_bass: Option<bool>,
     pub audio_echo: Option<bool>,
     pub audio_chipmunk: Option<bool>,
+    /// Broad 3-band EQ shape. `None` (the outer Option) leaves the
+    /// current setting untouched; `Some(AudioEqPreset::None)` clears it.
+    pub audio_eq: Option<crate::clip::AudioEqPreset>,
     pub volume_keyframes: Option<Vec<crate::clip::VolumeKeyframe>>,
     pub duck_against: Option<Option<Uuid>>,
     pub duck_reduction_db: Option<f32>,
@@ -79,9 +82,9 @@ pub struct SetClipCommand {
     pub stab_trf: Option<Option<String>>,
     pub chroma_key: Option<Option<ChromaKeySpec>>,
     /// Some(v) = replace the in-transition easing. None = leave
-    /// untouched. Easing is only meaningful when `transition_in` is
-    /// `Some("fade")`; on other transitions the field is stored but
-    /// ignored by the render arms.
+    /// untouched. Easing is rendered as a timestamp warp inside the
+    /// transition window, so it applies to `fade` and every xfade
+    /// preset. `EaseCurve::Linear` keeps the old filtergraph.
     pub transition_in_easing: Option<crate::clip::EaseCurve>,
     /// Same as `transition_in_easing`, for the out transition.
     pub transition_out_easing: Option<crate::clip::EaseCurve>,
@@ -132,6 +135,7 @@ impl SetClipCommand {
             audio_bass: None,
             audio_echo: None,
             audio_chipmunk: None,
+            audio_eq: None,
             volume_keyframes: None,
             duck_against: None,
             duck_reduction_db: None,
@@ -237,14 +241,14 @@ impl SetClipCommand {
         self.text_effect = Some(v);
         self
     }
-    /// Replace the in-transition easing. Ignored by the render arms
-    /// unless `transition_in` is `Some("fade")`.
+    /// Replace the in-transition easing. Applies to `fade` and all
+    /// xfade transitions through the render-side timestamp warp.
     pub fn transition_in_easing(mut self, v: crate::clip::EaseCurve) -> Self {
         self.transition_in_easing = Some(v);
         self
     }
-    /// Replace the out-transition easing. Ignored unless
-    /// `transition_out` is `Some("fade")`.
+    /// Replace the out-transition easing. Applies to `fade` and all
+    /// xfade transitions through the render-side timestamp warp.
     pub fn transition_out_easing(mut self, v: crate::clip::EaseCurve) -> Self {
         self.transition_out_easing = Some(v);
         self
@@ -288,6 +292,12 @@ impl SetClipCommand {
     }
     pub fn audio_chipmunk(mut self, v: bool) -> Self {
         self.audio_chipmunk = Some(v);
+        self
+    }
+    /// Replace the clip's broad 3-band EQ preset. Use
+    /// `AudioEqPreset::None` to disable EQ without removing the clip.
+    pub fn audio_eq(mut self, v: crate::clip::AudioEqPreset) -> Self {
+        self.audio_eq = Some(v);
         self
     }
     /// Replace the whole automation curve. Pass an empty Vec to fall
@@ -481,6 +491,9 @@ impl Command for SetClipCommand {
         }
         if let Some(v) = self.audio_chipmunk {
             c.audio_chipmunk = v;
+        }
+        if let Some(v) = self.audio_eq {
+            c.audio_eq = v;
         }
         if let Some(v) = self.volume_keyframes.clone() {
             c.volume_keyframes = v;
@@ -947,5 +960,84 @@ mod stab_trf_cmd_tests {
             .expect("test unwrap")
             .stab_trf
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod audio_eq_cmd_tests {
+    use super::*;
+    use crate::clip::{AudioEqPreset, Clip};
+    use crate::commands::UndoStack;
+    use crate::project::ProjectState;
+
+    #[test]
+    fn audio_eq_set_clear_and_undo() {
+        let mut p = ProjectState::default();
+        let clip = Clip::new_video("a.mp4", 0, 0, 1000);
+        let id = clip.id;
+        p.add_clip(clip);
+        let mut stack = UndoStack::default();
+
+        stack
+            .execute(
+                Box::new(SetClipCommand::new(id).audio_eq(AudioEqPreset::Voice)),
+                &mut p,
+            )
+            .expect("execute SetClipCommand");
+        assert_eq!(
+            p.clips
+                .iter()
+                .find(|c| c.id == id)
+                .expect("clip exists")
+                .audio_eq,
+            AudioEqPreset::Voice
+        );
+
+        stack
+            .execute(
+                Box::new(SetClipCommand::new(id).audio_eq(AudioEqPreset::None)),
+                &mut p,
+            )
+            .expect("execute SetClipCommand");
+        assert_eq!(
+            p.clips
+                .iter()
+                .find(|c| c.id == id)
+                .expect("clip exists")
+                .audio_eq,
+            AudioEqPreset::None
+        );
+
+        stack.undo(&mut p).expect("undo SetClipCommand");
+        assert_eq!(
+            p.clips
+                .iter()
+                .find(|c| c.id == id)
+                .expect("clip exists")
+                .audio_eq,
+            AudioEqPreset::Voice
+        );
+    }
+
+    #[test]
+    fn audio_eq_unset_is_noop() {
+        let mut p = ProjectState::default();
+        let mut clip = Clip::new_video("a.mp4", 0, 0, 1000);
+        clip.audio_eq = AudioEqPreset::Music;
+        let id = clip.id;
+        p.add_clip(clip);
+        let mut stack = UndoStack::default();
+
+        stack
+            .execute(Box::new(SetClipCommand::new(id)), &mut p)
+            .expect("execute SetClipCommand");
+        assert_eq!(
+            p.clips
+                .iter()
+                .find(|c| c.id == id)
+                .expect("clip exists")
+                .audio_eq,
+            AudioEqPreset::Music
+        );
     }
 }

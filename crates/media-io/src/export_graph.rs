@@ -73,10 +73,9 @@ pub struct VideoClip {
     pub transition_in: Option<String>,
     /// Transition preset id on the out edge.
     pub transition_out: Option<String>,
-    /// Easing of the in transition. Only meaningful for the single-
-    /// clip `fade` arm, which maps it to ffmpeg's `fade=curve=`
-    /// parameter. Other transitions (xfade chains, slide/wipe/zoom)
-    /// still use ffmpeg's built-in linear ramp.
+    /// Easing of the in transition. Applied as a timestamp warp over
+    /// the transition window, so it covers both single-clip fades and
+    /// every xfade preset (slide/wipe/zoom).
     pub transition_in_easing: caprust_core::clip::EaseCurve,
     /// Same as `transition_in_easing`, for the out edge.
     pub transition_out_easing: caprust_core::clip::EaseCurve,
@@ -272,6 +271,41 @@ fn build_voice_fx(telephone: bool, bass: bool, echo: bool, chipmunk: bool) -> St
     out
 }
 
+/// Broad 3-band EQ. Fixed chains rather than free gain values: the
+/// UI exposes three named shapes and old projects emit no filter at
+/// all, so their filtergraph stays byte-identical.
+///
+/// Runs with the corrective stages (after normalize) and before the
+/// creative voice FX, so telephone/bass/echo shape the already-EQ'd
+/// signal.
+fn build_eq_fx(preset: caprust_core::clip::AudioEqPreset) -> String {
+    use caprust_core::clip::AudioEqPreset;
+    match preset {
+        AudioEqPreset::None => String::new(),
+        // Cut rumble, lift presence around 3 kHz.
+        AudioEqPreset::Voice => concat!(
+            ",equalizer=f=90:t=q:w=0.7:g=-9",
+            ",equalizer=f=3000:t=q:w=1.1:g=3"
+        )
+        .to_string(),
+        // Slightly wider and flatter than Voice: less rumble cut,
+        // modest presence and air lift.
+        AudioEqPreset::Podcast => concat!(
+            ",equalizer=f=80:t=q:w=0.7:g=-6",
+            ",equalizer=f=250:t=q:w=1.0:g=1.5",
+            ",equalizer=f=5000:t=q:w=1.0:g=2"
+        )
+        .to_string(),
+        // Gentle smile: a little low end and air, small mid cut.
+        AudioEqPreset::Music => concat!(
+            ",equalizer=f=120:t=q:w=0.9:g=2.5",
+            ",equalizer=f=1000:t=q:w=1.0:g=-1",
+            ",equalizer=f=8000:t=q:w=0.9:g=2.5"
+        )
+        .to_string(),
+    }
+}
+
 /// Effect option suffix for a drawtext body. Blink = hard on/off via
 /// `alpha`; Pulse = sinusoid on `alpha`; ColorCycle = `fontcolor_expr`
 /// using ffmpeg's text-expansion (`%{eif:EXPR:x:2}`) to rotate the RGB
@@ -380,6 +414,9 @@ pub struct AudioClip {
     pub voice_echo: bool,
     /// Chipmunk pitch-up. Creative FX stage, after normalize.
     pub voice_chipmunk: bool,
+    /// Broad 3-band EQ. Runs after normalize, before the creative
+    /// voice FX. `None` emits no filter.
+    pub eq_preset: caprust_core::clip::AudioEqPreset,
 }
 
 /// A fully-described render request.
@@ -883,6 +920,11 @@ impl RenderPlan {
         for (ri, run) in runs.iter().enumerate() {
             let out_label = format!("v_run{ri}");
             let effective_start = run.start_sec;
+            // Run length is also needed after the branch below for
+            // sticker animations that fade at the run's end. The
+            // xfade arm updates it with each overlap; a single clip
+            // keeps its own duration.
+            let mut current_dur = self.video_clips[run.members[0]].duration_sec;
 
             if run.members.len() == 1 {
                 // Single clip: apply legacy fade from/to-black edges
@@ -896,19 +938,37 @@ impl RenderPlan {
                 // read as a bug. Half-clip is what Premiere, Resolve
                 // and CapCut all do.
                 let fade_d = c.transition_duration_sec.min(c.duration_sec * 0.5);
-                // NOTE: the gyan.dev essentials build we test against
-                // (2026-01-26) rejects `fade=curve=` with "Option not
-                // found". The `curve` parameter was added to the video
-                // fade filter only in newer ffmpeg builds. Until the
-                // project pins a newer ffmpeg, the fade arms emit
-                // plain linear fades; the EaseCurve stored on the
-                // clip is preserved in the project file but ignored
-                // at render time.
+                // The shipped ffmpeg has no `fade=curve=`, so easing
+                // is a timestamp warp over the fade window rather
+                // than a filter option. Linear emits nothing and keeps
+                // the old byte-identical graph.
                 if c.transition_in.as_deref() == Some("fade") {
+                    let warp = transition_ease_warp(
+                        c.transition_in_easing,
+                        fade_d,
+                        0.0,
+                        self.fps_num,
+                        self.fps_den,
+                    );
+                    if !warp.is_empty() {
+                        tail.push(',');
+                        tail.push_str(&warp);
+                    }
                     tail.push_str(&format!(",fade=t=in:st=0:d={fade_d:.3}"));
                 }
                 if c.transition_out.as_deref() == Some("fade") {
                     let st = (c.duration_sec - fade_d).max(0.0);
+                    let warp = transition_ease_warp(
+                        c.transition_out_easing,
+                        fade_d,
+                        st,
+                        self.fps_num,
+                        self.fps_den,
+                    );
+                    if !warp.is_empty() {
+                        tail.push(',');
+                        tail.push_str(&warp);
+                    }
                     tail.push_str(&format!(",fade=t=out:st={st:.3}:d={fade_d:.3}"));
                 }
                 // ffmpeg requires `[label]filter`, never `[label],filter`.
@@ -933,7 +993,6 @@ impl RenderPlan {
                 // from the SECOND clip of the pair, and a fixed duration
                 // of XFADE_DUR_SEC (clamped to half of either clip).
                 let mut current_label = v_base_labels[run.members[0]].clone();
-                let mut current_dur = self.video_clips[run.members[0]].duration_sec;
                 for (k, &idx) in run.members.iter().enumerate().skip(1) {
                     let c = &self.video_clips[idx];
                     let xfade_id = c
@@ -948,10 +1007,24 @@ impl RenderPlan {
                         .min(c.duration_sec * 0.5)
                         .max(0.05);
                     let offset = (current_dur - d).max(0.0);
+                    let warp = transition_ease_warp(
+                        c.transition_in_easing,
+                        d,
+                        offset,
+                        self.fps_num,
+                        self.fps_den,
+                    );
+                    let a_label = if warp.is_empty() {
+                        current_label.clone()
+                    } else {
+                        let warped = format!("v_xfw{ri}_{k}");
+                        fg.push_str(&format!("[{current_label}]{warp}[{warped}];"));
+                        warped
+                    };
                     let link_out = format!("v_xf{ri}_{k}");
                     fg.push_str(&format!(
                         "[{a}][{b}]xfade=transition={name}:duration={d:.3}:offset={offset:.6}[{link_out}];",
-                        a = current_label,
+                        a = a_label,
                         b = v_base_labels[idx],
                         name = xfade_id,
                         d = d,
@@ -968,14 +1041,26 @@ impl RenderPlan {
                 // apply.
                 let last_idx = *run.members.last().unwrap();
                 let last_clip = &self.video_clips[last_idx];
-                let tail_out = if last_clip.transition_out.as_deref() == Some("fade") {
+                let (tail_out, tail_warp) = if last_clip.transition_out.as_deref() == Some("fade") {
                     let fade_d = last_clip
                         .transition_duration_sec
                         .min(last_clip.duration_sec * 0.5);
                     let st = (current_dur - fade_d).max(0.0);
-                    format!("fade=t=out:st={st:.3}:d={fade_d:.3}")
+                    let warp = transition_ease_warp(
+                        last_clip.transition_out_easing,
+                        fade_d,
+                        st,
+                        self.fps_num,
+                        self.fps_den,
+                    );
+                    (format!("fade=t=out:st={st:.3}:d={fade_d:.3}"), warp)
                 } else {
-                    "null".to_string()
+                    ("null".to_string(), String::new())
+                };
+                let tail_out = if tail_warp.is_empty() {
+                    tail_out
+                } else {
+                    format!("{tail_warp},{tail_out}")
                 };
                 fg.push_str(&format!(
                     "[{current_label}]{tail_out},setpts=PTS+{start:.6}/TB[{out}];",
@@ -1021,7 +1106,7 @@ impl RenderPlan {
                         )
                     })
                     .collect();
-                Some((place, traj))
+                Some((place, traj, current_dur))
             });
             run_labels.push((run.z_order, effective_start, out_label, run_blend, placed));
         }
@@ -1042,7 +1127,7 @@ impl RenderPlan {
         });
 
         let mut v_prev = String::from("v_base");
-        for (i, (_z, _start, label, blend, placed)) in run_labels.iter().enumerate() {
+        for (i, (_z, start, label, blend, placed)) in run_labels.iter().enumerate() {
             let v_next = format!("v_ov{i}");
             // Without this every run was composited at 0,0 and the overlay
             // filter's default, which is the top-left corner. An overlay
@@ -1057,8 +1142,8 @@ impl RenderPlan {
             let xy = match placed.as_ref() {
                 // A frame is the canvas: there is no travel to solve and
                 // no centre to move. Keep it pinned at the top left.
-                Some((p, _)) if p.full_frame => String::from(":x=0:y=0"),
-                Some((_p, traj)) if traj.len() >= 2 => {
+                Some((p, _, _)) if p.full_frame => String::from(":x=0:y=0"),
+                Some((_p, traj, _)) if traj.len() >= 2 => {
                     let xs: Vec<Keyframe> = traj
                         .iter()
                         .map(|(t, x, _)| Keyframe {
@@ -1079,7 +1164,7 @@ impl RenderPlan {
                     let ey = trajectory_expr(&ys);
                     format!(":x='({ex})*W-w/2':y='({ey})*H-h/2'")
                 }
-                Some((p, _)) => format!(
+                Some((p, _, _)) => format!(
                     ":x='(W-w)*{xf:.4}':y='(H-h)*{yf:.4}'",
                     xf = p.x.clamp(-1.0, 2.0),
                     yf = p.y.clamp(-1.0, 2.0),
@@ -1088,11 +1173,17 @@ impl RenderPlan {
             };
             let anim = placed
                 .as_ref()
-                .and_then(|(p, _)| {
+                .and_then(|(p, _, dur)| {
                     if p.full_frame {
                         None
                     } else {
-                        p.animation.as_deref().map(sticker_animation_fragment)
+                        // The run is already shifted onto the global
+                        // timeline, so `t` here is global. fade_in /
+                        // fade_out / swing take the run's start and
+                        // length to place their curve on that timeline.
+                        p.animation
+                            .as_deref()
+                            .map(|id| sticker_animation_fragment(id, *start, *dur))
                     }
                 })
                 .unwrap_or_default();
@@ -1500,6 +1591,7 @@ impl RenderPlan {
                 c.voice_echo,
                 c.voice_chipmunk,
             );
+            let eq_fx = build_eq_fx(c.eq_preset);
             fg.push_str(&ramp_preamble);
             // Post-chain: processing, gain, fades. If all are
             // empty, pass through with `anull` so the chain is
@@ -1510,7 +1602,7 @@ impl RenderPlan {
             // the reversed timeline, matching what the user hears.
             let reverse_prefix = if c.reversed { ",areverse" } else { "" };
             let tail = format!(
-                "{reverse_prefix}{denoise}{voice_boost}{normalize}{voice_fx}{gain}{track_gain}{fade_in}{fade_out}"
+                "{reverse_prefix}{denoise}{voice_boost}{normalize}{eq_fx}{voice_fx}{gain}{track_gain}{fade_in}{fade_out}"
             );
             let tail_clean = tail.trim_start_matches(',');
             let tail_chain = if tail_clean.is_empty() {
@@ -1871,6 +1963,39 @@ fn ease_curve_name(e: caprust_core::clip::EaseCurve) -> Option<&'static str> {
         EaseCurve::EaseOut => Some("par"),
         EaseCurve::EaseInOut => Some("qsin"),
     }
+}
+
+/// Time-warp a transition window so ffmpeg's linear `xfade`/`fade`
+/// follows the project's `EaseCurve`.
+///
+/// `xfade` has no easing parameter and the shipped ffmpeg build has no
+/// `fade=curve=` either, so easing is applied by remapping timestamps
+/// inside the transition. The eased curve is blended into the identity
+/// mapping only through `fps=` below, which rebuilds monotonic
+/// timestamps after the warp; without it the muxer sees duplicate DTS
+/// at the window edges. Linear returns an empty string so old projects
+/// keep a byte-identical filtergraph.
+fn transition_ease_warp(
+    ease: caprust_core::clip::EaseCurve,
+    d: f64,
+    offset: f64,
+    fps_num: i64,
+    fps_den: i64,
+) -> String {
+    use caprust_core::clip::EaseCurve;
+    let u = format!("(T-{offset:.6})/{d:.3}");
+    let eased = match ease {
+        EaseCurve::Linear => return String::new(),
+        EaseCurve::EaseIn => format!("pow({u}\\,2)"),
+        EaseCurve::EaseOut => format!("1-(1-({u}))*(1-({u}))"),
+        EaseCurve::EaseInOut => {
+            format!("if(lt({u}\\,0.5)\\,2*pow({u}\\,2)\\,1-pow(-2*{u}+2\\,2)/2)")
+        }
+    };
+    format!(
+        "setpts='PTS+(if(between(T\\,{offset:.6}\\,{end:.6})\\,({eased}-{u})*{d:.3}\\,0))/TB',fps={fps_num}/{fps_den}",
+        end = offset + d,
+    )
 }
 
 /// Build the color-grade filter stages for one clip. Empty string
@@ -2241,7 +2366,13 @@ type RunLabel = (
     f64,
     String,
     Option<String>,
-    Option<(caprust_core::clip::OverlayPlacement, Vec<(f64, f32, f32)>)>,
+    // Placement, trajectory, and the run's duration (needed by
+    // fade-out / swing, which are timed on the global timeline).
+    Option<(
+        caprust_core::clip::OverlayPlacement,
+        Vec<(f64, f32, f32)>,
+        f64,
+    )>,
 );
 
 /// Filter fragment for a sticker animation, or empty for a static one.
@@ -2253,7 +2384,7 @@ type RunLabel = (
 ///
 /// Each fragment here was run through this ffmpeg on a real clip before it
 /// was written, like every arm of `build_one_effect`.
-fn sticker_animation_fragment(id: &str) -> String {
+fn sticker_animation_fragment(id: &str, start: f64, duration: f64) -> String {
     match id {
         // Fade up in place. The settle that makes it read as a "pop" is the
         // alpha ramp; a scale animation would need the frame height.
@@ -2298,6 +2429,25 @@ fn sticker_animation_fragment(id: &str) -> String {
 
         // Slow brightness pulse, like a breathing light.
         "pulse" => ",eq=brightness='0.12*sin(2*PI*t/2)'".to_string(),
+
+        // The run is already placed on the global timeline, so these
+        // three use its start/length instead of t=0. All three were
+        // smoke-tested on a real clip with this ffmpeg.
+        //
+        // Slower, softer entrance than "pop".
+        "fade_in" => format!(",fade=t=in:st={start:.3}:d=0.400:alpha=1"),
+        // Fade over the final 0.40 s. Clamp to the run's start so a
+        // very short sticker still produces a valid chain.
+        "fade_out" => format!(
+            ",fade=t=out:st={:.3}:d=0.400:alpha=1",
+            (start + duration - 0.400).max(start)
+        ),
+        // Pendulum sway about the mark's own centre. Subtracting the
+        // run start makes the swing begin where the sticker sits,
+        // not at project zero.
+        "swing" => {
+            format!(",rotate=a='0.18*sin(2*PI*(t-{start:.3})/1.1)':ow='iw*1.2':oh='ih*1.2':c=none")
+        }
 
         _ => String::new(),
     }
@@ -4474,6 +4624,7 @@ pub fn plan_from_project(
             voice_bass: c.audio_bass,
             voice_echo: c.audio_echo,
             voice_chipmunk: c.audio_chipmunk,
+            eq_preset: c.audio_eq,
         });
     }
 
@@ -5965,19 +6116,46 @@ mod tests {
     }
 
     #[test]
-    fn single_clip_fade_ignores_easing_on_builds_without_curve() {
-        // The gyan.dev essentials build (2026-01-26) rejects
-        // `fade=curve=` with "Option not found". The fade arm
-        // therefore always emits a plain linear fade; the EaseCurve
-        // stored on the clip is preserved for a future build, but not
-        // emitted here.
+    fn single_clip_fade_eases_through_a_timestamp_warp() {
+        // The shipped ffmpeg rejects `fade=curve=`; easing is a
+        // setpts warp before the fade instead. No `curve=` is emitted.
         use caprust_core::clip::EaseCurve;
         let plan = single_fade_plan(EaseCurve::EaseInOut);
         let (fg, _, _) = plan.build_filtergraph().expect("fg");
-        assert!(
-            fg.contains("fade=t=in:st=0:d=0.350") && !fg.contains("curve="),
-            "fade must not emit curve on a build without support: {fg}"
-        );
+        assert!(fg.contains("fade=t=in:st=0:d=0.350"), "{fg}");
+        assert!(fg.contains("setpts='PTS+(if(between(T"), "{fg}");
+        assert!(fg.contains("fps=30/1"), "{fg}");
+        assert!(!fg.contains("curve="), "{fg}");
+    }
+
+    #[test]
+    fn xfade_easing_warps_the_accumulated_stream() {
+        use caprust_core::clip::EaseCurve;
+        let mut plan = fixture_plan(None);
+        assert!(plan.video_clips.len() >= 2);
+        plan.video_clips[0].z_order = 0;
+        plan.video_clips[0].timeline_start_sec = 0.0;
+        plan.video_clips[0].duration_sec = 4.0;
+        plan.video_clips[1].z_order = 0;
+        plan.video_clips[1].timeline_start_sec = 3.5;
+        plan.video_clips[1].duration_sec = 4.0;
+        plan.video_clips[1].transition_in = Some("slide_l".into());
+        plan.video_clips[1].transition_in_easing = EaseCurve::EaseIn;
+
+        let (fg, _, _) = plan.build_filtergraph().expect("fg");
+        assert!(fg.contains("xfade=transition=slideleft"), "{fg}");
+        assert!(fg.contains("v_xfw"), "warped input label missing: {fg}");
+        assert!(fg.contains("setpts='PTS+(if(between(T"), "{fg}");
+    }
+
+    #[test]
+    fn transition_ease_warp_is_monotonic_and_linear_is_empty() {
+        use caprust_core::clip::EaseCurve;
+        assert!(transition_ease_warp(EaseCurve::Linear, 0.5, 1.5, 25, 1).is_empty());
+        let warp = transition_ease_warp(EaseCurve::EaseIn, 0.5, 1.5, 25, 1);
+        assert!(warp.contains("pow((T-1.500000)/0.500\\,2)"), "{warp}");
+        assert!(warp.contains("between(T\\,1.500000\\,2.000000)"), "{warp}");
+        assert!(warp.contains("fps=25/1"), "{warp}");
     }
 
     #[test]
@@ -6277,7 +6455,9 @@ mod tests {
     /// (and the test above) passed.
     #[test]
     fn no_chain_starts_with_a_label_then_a_comma() {
-        for anim in ["pop", "bounce", "spin", "drift"] {
+        for anim in [
+            "pop", "bounce", "spin", "drift", "float", "pulse", "fade_in", "fade_out", "swing",
+        ] {
             let plan = fixture_plan(Some(sticker_placement(Some(anim))));
             let (fg, _, _) = plan.build_filtergraph().expect("filtergraph");
             for chain in fg.split(';').map(str::trim).filter(|c| !c.is_empty()) {
@@ -6291,6 +6471,53 @@ mod tests {
                     "{anim}: a label followed by a comma (empty filter name): {chain:?}\n{fg}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn new_sticker_animations_are_timed_on_the_run_timeline() {
+        // The sticker is shifted onto the global timeline before its
+        // animation fragment runs. fade_in/fade_out/swing must use that
+        // start instead of t=0, otherwise a sticker at 2 s is already
+        // fully faded in and never fades out.
+        let mut fade_in = fixture_plan(Some(sticker_placement(Some("fade_in"))));
+        fade_in.video_clips[1].timeline_start_sec = 2.0;
+        let (fg, _, _) = fade_in.build_filtergraph().expect("filtergraph");
+        assert!(
+            fg.contains("fade=t=in:st=2.000:d=0.400:alpha=1"),
+            "fade_in must begin at the sticker's start: {fg}"
+        );
+
+        let mut fade_out = fixture_plan(Some(sticker_placement(Some("fade_out"))));
+        fade_out.video_clips[1].timeline_start_sec = 2.0;
+        let (fg, _, _) = fade_out.build_filtergraph().expect("filtergraph");
+        assert!(
+            fg.contains("fade=t=out:st=5.600:d=0.400:alpha=1"),
+            "fade_out must end at the sticker's end: {fg}"
+        );
+
+        let mut swing = fixture_plan(Some(sticker_placement(Some("swing"))));
+        swing.video_clips[1].timeline_start_sec = 2.0;
+        let (fg, _, _) = swing.build_filtergraph().expect("filtergraph");
+        assert!(
+            fg.contains("rotate=a='0.18*sin(2*PI*(t-2.000)/1.1)'"),
+            "swing must start its sway at the sticker's start: {fg}"
+        );
+    }
+
+    #[test]
+    fn all_sticker_animations_exposed_in_the_ui_render_a_filter() {
+        // The UI selector offers these IDs. An ID with no arm in the
+        // render fragment silently turns into a static sticker.
+        for id in [
+            "pop", "bounce", "spin", "drift", "float", "pulse", "fade_in", "fade_out", "swing",
+        ] {
+            let frag = sticker_animation_fragment(id, 0.0, 4.0);
+            assert!(!frag.is_empty(), "{id} has no render fragment");
+            assert!(
+                !frag.contains("{{") && !frag.contains("}}"),
+                "{id}: unexpected format placeholder in {frag}"
+            );
         }
     }
 
@@ -7577,8 +7804,59 @@ mod reverse_filtergraph_tests {
             voice_bass: false,
             voice_echo: false,
             voice_chipmunk: false,
+            eq_preset: caprust_core::clip::AudioEqPreset::default(),
         }];
         plan
+    }
+
+    #[test]
+    fn eq_none_keeps_audio_chain_unchanged() {
+        use caprust_core::clip::AudioEqPreset;
+        let plan = base_plan_audio(false);
+        let (fg, _, _) = plan.build_filtergraph().expect("build filtergraph");
+        assert!(
+            !fg.contains("equalizer"),
+            "default EQ must emit nothing: {fg}"
+        );
+
+        let mut plan = plan;
+        plan.audio_clips[0].eq_preset = AudioEqPreset::Voice;
+        let (fg_eq, _, _) = plan.build_filtergraph().expect("build filtergraph");
+        assert!(
+            fg_eq.contains("equalizer=f=90:t=q:w=0.7:g=-9"),
+            "voice EQ chain missing: {fg_eq}"
+        );
+        assert!(
+            fg_eq.contains("equalizer=f=3000:t=q:w=1.1:g=3"),
+            "voice presence lift missing: {fg_eq}"
+        );
+    }
+
+    #[test]
+    fn eq_runs_before_creative_voice_fx() {
+        use caprust_core::clip::AudioEqPreset;
+        let mut plan = base_plan_audio(false);
+        plan.audio_clips[0].eq_preset = AudioEqPreset::Podcast;
+        plan.audio_clips[0].voice_echo = true;
+        let (fg, _, _) = plan.build_filtergraph().expect("build filtergraph");
+        let eq_at = fg
+            .find("equalizer=f=80")
+            .expect("podcast EQ must be present");
+        let echo_at = fg.find("aecho=").expect("echo FX must be present");
+        assert!(
+            eq_at < echo_at,
+            "EQ must shape the signal before echo: {fg}"
+        );
+    }
+
+    #[test]
+    fn eq_music_uses_three_bands() {
+        use caprust_core::clip::AudioEqPreset;
+        let mut plan = base_plan_audio(false);
+        plan.audio_clips[0].eq_preset = AudioEqPreset::Music;
+        let (fg, _, _) = plan.build_filtergraph().expect("build filtergraph");
+        let bands = fg.split(',').filter(|s| s.contains("equalizer=f=")).count();
+        assert_eq!(bands, 3, "music EQ is a 3-band chain: {fg}");
     }
 
     /// Pins the shape of a sped-up clip's audio leg.
