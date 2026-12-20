@@ -659,6 +659,10 @@ set-appearance-updates = Updates
 set-appearance-check-updates = Check for updates on startup
 set-appearance-updates-hint = Silent check, once per day. You can skip or snooze a specific version.
 
+set-appearance-motion = Motion
+set-appearance-reduce-motion = Reduce motion
+set-appearance-reduce-motion-hint = Interface transitions jump straight to their final state.
+
 # Asset browser — coming-soon marker
 asset-coming-soon = Coming soon
 

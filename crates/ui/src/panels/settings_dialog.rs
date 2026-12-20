@@ -1754,6 +1754,23 @@ fn show_about(ui: &mut Ui, settings: &mut AppSettings) {
         }
     }
 
+    // Motion accessibility lives with the appearance controls. It is an
+    // AppSettings field, not part of Theme, so exporting or importing a
+    // theme never changes it.
+    ui.add_space(space::L);
+    ui.separator();
+    ui.label(egui::RichText::new(tr("set-appearance-motion")).strong());
+    switch::switch_labeled(
+        ui,
+        &mut settings.reduce_motion,
+        tr("set-appearance-reduce-motion"),
+    );
+    ui.label(
+        egui::RichText::new(tr("set-appearance-reduce-motion-hint"))
+            .small()
+            .color(egui::Color32::from_gray(150)),
+    );
+
     // Update checks live here too: version-related, next to the
     // version/commit identity.
     ui.add_space(space::L);

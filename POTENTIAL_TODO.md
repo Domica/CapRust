@@ -185,7 +185,7 @@ setup — named scenes, a source list with per-source z-order and filters,
 hotkeys, and a virtual-camera output — is a separate feature, not part of
 the A/B camera-overlay rollout.
 
-### 7. UI modernisation pass (user request 2026-12-20) — PHASE 1 IMPLEMENTED (unreleased)
+### 7. UI modernisation pass (user request 2026-12-20) — PHASES 1-2 IMPLEMENTED (unreleased)
 
 Goal: less "system dialog", more modern editor feel — depth, motion,
 typography and subtle 3D-ish cues — WITHOUT changing editor behaviour or
@@ -297,9 +297,12 @@ Phase plan:
 1. Phase 1 "Surface": `widgets::surface` helper (shadow/bevel/gradient),
    apply to Default dock panels, dialogs, toolbar and toasts; typography
    and icon weight. No behaviour change. STATUS 2026-12-20: implemented in
-   the working tree (unreleased); phases 2/3 still planned.
+   the working tree (unreleased); phase 3 still planned.
 2. Phase 2 "Motion": shared anim helpers, stable per-widget IDs, reduce-motion
-   setting with `#[serde(default)]`, i18n in en/hr/de/es/it.
+   setting with `#[serde(default)]`, i18n in en/hr/de/es/it. STATUS 2026-12-20:
+   implemented in the working tree (unreleased). Modal scale-in is still
+   deferred — egui has no content transform and faking it with alpha was
+   not worth the repaint cost. Phase 3 still planned.
 3. Phase 3 "Identity": theme presets and a refreshed welcome/tour screen.
 
 Verification for every phase: `cargo fmt --check`, `clippy --workspace

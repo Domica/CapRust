@@ -35,9 +35,13 @@ pub fn switch_enabled(ui: &mut Ui, on: &mut bool, enabled: bool) -> Response {
     });
 
     if ui.is_rect_visible(rect) {
-        let t = ui
-            .ctx()
-            .animate_bool_with_time(response.id, *on, anim::NORMAL);
+        let t = crate::widgets::motion::animate_eased(
+            ui.ctx(),
+            response.id,
+            *on,
+            anim::NORMAL,
+            crate::widgets::motion::ease_out_cubic,
+        );
         let alpha: f32 = if enabled { 1.0 } else { 0.4 };
 
         let visuals = ui.visuals();

@@ -1,7 +1,7 @@
 //! Timeline toolbar with icon buttons that "press in" when active.
 
 use crate::i18n_helper::tr;
-use crate::theme::tokens::{elev, radius, text};
+use crate::theme::tokens::{anim, elev, radius, text};
 use egui::{Color32, RichText, Ui};
 use egui_phosphor::regular as ph;
 
@@ -98,6 +98,27 @@ fn icon_toggle(ui: &mut Ui, icon: &str, tooltip: &str, active: bool, enabled: bo
         crate::widgets::surface::icon_font_id(text::L, active),
         icon_color,
     );
+
+    // Short accent underline grows in as a tool becomes active. The id
+    // uses the glyph, not a widget index, so the tween stays attached
+    // to the same tool even when the toolbar layout changes.
+    let t = crate::widgets::motion::animate(
+        ui.ctx(),
+        egui::Id::new(("tool-indicator", icon)),
+        active,
+        anim::NORMAL,
+    );
+    if t > 0.0 {
+        let half = rect.width() * 0.28 * t;
+        let y = rect.bottom() - 1.5;
+        ui.painter().line_segment(
+            [
+                egui::pos2(rect.center().x - half, y),
+                egui::pos2(rect.center().x + half, y),
+            ],
+            egui::Stroke::new(2.0, ui.visuals().selection.bg_fill.gamma_multiply(t)),
+        );
+    }
 
     if enabled && resp.clicked() {
         true

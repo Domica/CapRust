@@ -9,6 +9,7 @@ use crate::preview_player::PreviewPlayer;
 use crate::theme::tokens::{anim, elev, radius, space, text};
 use crate::theme::Theme;
 use crate::timeline::{TimelineToolEvents, TimelineToolState};
+use crate::widgets::motion::ease_out_cubic;
 use crate::widgets::{button, empty, section, segmented_control};
 use caprust_core::commands::delete_clip::DeleteClipCommand;
 use caprust_core::commands::move_clip::MoveClipCommand;
@@ -147,7 +148,11 @@ impl Toast {
     /// `anim::SLOW` before the toast expires. `slide_dx` is a horizontal
     /// offset that starts at `space::M` and eases to 0 as the toast
     /// fades in.
-    pub fn anim_at(&self, now: std::time::Instant) -> (f32, f32) {
+    pub fn anim_at(&self, now: std::time::Instant, reduced: bool) -> (f32, f32) {
+        // Accessibility: no fade and no slide when motion is reduced.
+        if reduced {
+            return (1.0, 0.0);
+        }
         let t = now.duration_since(self.created_at).as_secs_f32();
         let life = self.duration.as_secs_f32();
         let fade_in = (t / anim::FAST).clamp(0.0, 1.0);
@@ -158,16 +163,15 @@ impl Toast {
     }
 }
 
-/// Cubic ease-out: fast start, slow end. `t` clamped to `0.0..=1.0`.
-fn ease_out_cubic(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    let inv = 1.0 - t;
-    1.0 - inv * inv * inv
-}
-
 #[cfg(test)]
 mod toast_anim_tests {
-    use super::ease_out_cubic;
+    use super::{ease_out_cubic, Toast};
+
+    #[test]
+    fn reduced_motion_toast_appears_instantly() {
+        let t = Toast::new("hello");
+        assert_eq!(t.anim_at(std::time::Instant::now(), true), (1.0, 0.0));
+    }
 
     #[test]
     fn ease_out_cubic_endpoints() {
@@ -7755,7 +7759,7 @@ impl CapRustApp {
 
         for (i, t) in self.toasts.iter().enumerate() {
             let id = egui::Id::new(("caprust-toast", i, t.created_at));
-            let (alpha, dx) = t.anim_at(now);
+            let (alpha, dx) = t.anim_at(now, self.settings.reduce_motion);
             let accent = match t.kind {
                 ToastKind::Info => self.theme.accent_color(),
                 ToastKind::Error => egui::Color32::from_rgb(220, 80, 80),
@@ -16762,6 +16766,9 @@ impl eframe::App for CapRustApp {
         // rows are cloned in.
         self.project.models_mut().merge_missing_defaults();
         caprust_i18n::set_current_lang(&self.settings.language);
+        // Mirror the persisted accessibility flag once per frame so every
+        // widget reads the same value without settings plumbing.
+        crate::widgets::motion::set_reduced(ctx, self.settings.reduce_motion);
         self.theme.apply(ctx);
 
         // Poll export events.

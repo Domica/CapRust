@@ -57,6 +57,11 @@ pub struct AppSettings {
     /// startup (throttled to once per 24 h, silent on failure).
     #[serde(default = "default_true")]
     pub check_for_updates: bool,
+    /// Accessibility: skip UI transitions (switches, toasts, tool
+    /// indicators jump to their final state). Kept in AppSettings rather
+    /// than Theme so exported theme files stay purely visual.
+    #[serde(default)]
+    pub reduce_motion: bool,
     /// When true, dragging a clip's trim edge moves the playhead along
     /// with the edge (head → new start, tail → new end). Off by
     /// default; mirrors the "trim follow" toggle in the timeline tray.
@@ -417,6 +422,7 @@ impl Default for AppSettings {
             master_volume: default_master_volume(),
             muted: false,
             check_for_updates: true,
+            reduce_motion: false,
             trim_follow: false,
             waveform_bottom: true,
             show_safe_zones: false,
@@ -1113,6 +1119,23 @@ mod tests {
         json["layout"] = serde_json::json!("hyperdrive");
         let back: AppSettings = serde_json::from_value(json).unwrap();
         assert_eq!(back.layout, LayoutMode::Default);
+    }
+
+    #[test]
+    fn reduce_motion_defaults_off_and_old_json_still_loads() {
+        assert!(!AppSettings::default().reduce_motion);
+
+        // Simulate a file written before the field existed: take a full
+        // current export and remove only the new key.
+        let mut old = serde_json::to_value(AppSettings::default()).unwrap();
+        old.as_object_mut().unwrap().remove("reduce_motion");
+        let s: AppSettings = serde_json::from_value(old).expect("old settings must load");
+        assert!(!s.reduce_motion);
+
+        let mut new = serde_json::to_value(AppSettings::default()).unwrap();
+        new["reduce_motion"] = serde_json::json!(true);
+        let s: AppSettings = serde_json::from_value(new).expect("new settings must load");
+        assert!(s.reduce_motion);
     }
 
     #[test]

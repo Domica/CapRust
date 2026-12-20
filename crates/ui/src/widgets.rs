@@ -11,6 +11,7 @@ pub mod chip;
 pub mod dialog;
 pub mod empty;
 pub mod loading;
+pub mod motion;
 pub mod property;
 pub mod section;
 pub mod segmented_control;

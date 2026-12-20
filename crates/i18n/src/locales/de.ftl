@@ -629,6 +629,10 @@ set-appearance-updates = Updates
 set-appearance-check-updates = Beim Start auf Updates prüfen
 set-appearance-updates-hint = Stille Prüfung, einmal täglich. Eine bestimmte Version kann übersprungen oder zurückgestellt werden.
 
+set-appearance-motion = Bewegung
+set-appearance-reduce-motion = Bewegung reduzieren
+set-appearance-reduce-motion-hint = Oberflächenübergänge springen direkt zum Endzustand.
+
 # Asset browser — coming-soon marker
 asset-coming-soon = Demnächst
 

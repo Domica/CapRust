@@ -659,6 +659,10 @@ set-appearance-updates = Ažuriranja
 set-appearance-check-updates = Provjeri ažuriranja pri pokretanju
 set-appearance-updates-hint = Tiha provjera, jednom dnevno. Možeš preskočiti ili odgoditi pojedinu verziju.
 
+set-appearance-motion = Kretanje
+set-appearance-reduce-motion = Smanji kretanje
+set-appearance-reduce-motion-hint = Prijelazi sučelja odmah prikazuju konačno stanje.
+
 # Asset browser — coming-soon marker
 asset-coming-soon = Uskoro
 

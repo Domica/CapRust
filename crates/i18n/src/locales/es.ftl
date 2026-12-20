@@ -629,6 +629,10 @@ set-appearance-updates = Actualizaciones
 set-appearance-check-updates = Comprobar actualizaciones al iniciar
 set-appearance-updates-hint = Comprobación silenciosa, una vez al día. Puedes omitir o posponer una versión concreta.
 
+set-appearance-motion = Movimiento
+set-appearance-reduce-motion = Reducir movimiento
+set-appearance-reduce-motion-hint = Las transiciones de la interfaz pasan directamente al estado final.
+
 # Asset browser — coming-soon marker
 asset-coming-soon = Próximamente
 
