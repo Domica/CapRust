@@ -48,9 +48,93 @@ impl PlayheadSize {
     }
 }
 
+/// Curated colour starting points for the Appearance tab.
+///
+/// This is metadata only: `Theme::apply` never reads it, so a preset a
+/// user applied last week cannot silently repaint their hand-edited
+/// colours today. `apply_to` is the only writer and is called from an
+/// explicit button click in Settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreset {
+    #[default]
+    Custom,
+    Midnight,
+    Graphite,
+    Violet,
+    Light,
+}
+
+impl ThemePreset {
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Self::Custom => "set-appearance-preset-custom",
+            Self::Midnight => "set-appearance-preset-midnight",
+            Self::Graphite => "set-appearance-preset-graphite",
+            Self::Violet => "set-appearance-preset-violet",
+            Self::Light => "set-appearance-preset-light",
+        }
+    }
+
+    /// Presets offered as buttons. `Custom` is the state after any
+    /// hand edit and is shown as a label, not as an action.
+    pub fn all() -> [Self; 4] {
+        [Self::Midnight, Self::Graphite, Self::Violet, Self::Light]
+    }
+
+    /// Apply the palette on an explicit user click.
+    ///
+    /// Deliberately limited to the surface colours: track colours,
+    /// overlap/waveform/playhead colours, clip border and every font
+    /// setting stay exactly as the user left them.
+    pub fn apply_to(self, theme: &mut Theme) {
+        let (mode, accent, panel, window, text) = match self {
+            Self::Custom => return,
+            Self::Midnight => (
+                ThemeMode::Dark,
+                [59, 130, 246],
+                [18, 18, 20],
+                [24, 24, 27],
+                [220, 220, 224],
+            ),
+            Self::Graphite => (
+                ThemeMode::Dark,
+                [156, 163, 175],
+                [26, 27, 30],
+                [32, 33, 37],
+                [214, 216, 220],
+            ),
+            Self::Violet => (
+                ThemeMode::Dark,
+                [139, 92, 246],
+                [22, 20, 30],
+                [29, 26, 40],
+                [224, 220, 235],
+            ),
+            Self::Light => (
+                ThemeMode::Light,
+                [37, 99, 235],
+                [245, 246, 248],
+                [255, 255, 255],
+                [36, 39, 44],
+            ),
+        };
+        theme.mode = mode;
+        theme.accent = accent;
+        theme.custom_panel = panel;
+        theme.custom_window = window;
+        theme.custom_text = text;
+        theme.preset = self;
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Theme {
     pub mode: ThemeMode,
+    /// Last preset applied by an explicit click. Metadata only: never
+    /// read by `apply`, so hand edits cannot be overwritten later.
+    #[serde(default)]
+    pub preset: ThemePreset,
     /// Accent color as RGB.
     pub accent: [u8; 3],
     /// Custom mode: panel background, window background, main text color.
@@ -213,6 +297,7 @@ impl Default for Theme {
     fn default() -> Self {
         Self {
             mode: ThemeMode::Dark,
+            preset: ThemePreset::Custom,
             accent: [59, 130, 246], // blue-500
             custom_panel: [18, 18, 20],
             custom_window: [24, 24, 27],
@@ -490,6 +575,53 @@ mod theme_tests {
     }
 
     #[test]
+    fn preset_changes_only_surface_colours() {
+        let mut t = Theme {
+            accent: [1, 2, 3],
+            track_video: [9, 9, 9],
+            waveform: [8, 8, 8],
+            playhead: [7, 7, 7],
+            clip_border_width: 3.0,
+            font_scale: 1.3,
+            font_family: UiFontFamily::Consolas,
+            ..Theme::default()
+        };
+        let (tracks, wave, playhead, border, scale, font) = (
+            t.track_video,
+            t.waveform,
+            t.playhead,
+            t.clip_border_width,
+            t.font_scale,
+            t.font_family,
+        );
+
+        ThemePreset::Violet.apply_to(&mut t);
+        assert_eq!(t.mode, ThemeMode::Dark);
+        assert_eq!(t.accent, [139, 92, 246]);
+        assert_eq!(t.custom_panel, [22, 20, 30]);
+        assert_eq!(t.preset, ThemePreset::Violet);
+        assert_eq!(t.track_video, tracks);
+        assert_eq!(t.waveform, wave);
+        assert_eq!(t.playhead, playhead);
+        assert_eq!(t.clip_border_width, border);
+        assert_eq!(t.font_scale, scale);
+        assert_eq!(t.font_family, font);
+    }
+
+    #[test]
+    fn apply_never_reapplies_a_stored_preset() {
+        let mut t = Theme::default();
+        t.preset = ThemePreset::Violet; // metadata only, no apply_to()
+        let ctx = egui::Context::default();
+        t.apply(&ctx);
+        assert_eq!(
+            ctx.style().visuals.selection.bg_fill,
+            Color32::from_rgb(59, 130, 246),
+            "accent must stay whatever the user has now"
+        );
+    }
+
+    #[test]
     fn dialog_shadow_uses_elevation_token_in_every_mode() {
         let ctx = egui::Context::default();
         let expected = tokens::elev::shadow(tokens::elev::ELEV_3);
@@ -520,6 +652,7 @@ mod theme_tests {
             "custom_text": [230, 230, 230]
         }"#;
         let theme: Theme = serde_json::from_str(json).expect("legacy theme must load");
+        assert_eq!(theme.preset, ThemePreset::Custom);
         let ctx = egui::Context::default();
         theme.apply(&ctx);
         assert_eq!(

@@ -185,7 +185,7 @@ setup — named scenes, a source list with per-source z-order and filters,
 hotkeys, and a virtual-camera output — is a separate feature, not part of
 the A/B camera-overlay rollout.
 
-### 7. UI modernisation pass (user request 2026-12-20) — PHASES 1-2 IMPLEMENTED (unreleased)
+### 7. UI modernisation pass (user request 2026-12-20) — PHASES 1-3 IMPLEMENTED (unreleased)
 
 Goal: less "system dialog", more modern editor feel — depth, motion,
 typography and subtle 3D-ish cues — WITHOUT changing editor behaviour or
@@ -302,8 +302,11 @@ Phase plan:
    setting with `#[serde(default)]`, i18n in en/hr/de/es/it. STATUS 2026-12-20:
    implemented in the working tree (unreleased). Modal scale-in is still
    deferred — egui has no content transform and faking it with alpha was
-   not worth the repaint cost. Phase 3 still planned.
+   not worth the repaint cost.
 3. Phase 3 "Identity": theme presets and a refreshed welcome/tour screen.
+   STATUS 2026-12-20: implemented in the working tree (unreleased). Presets
+   touch only mode/accent/custom surface colours on explicit click; the
+   stored `preset` field is metadata that `Theme::apply` never reads.
 
 Verification for every phase: `cargo fmt --check`, `clippy --workspace
 --all-targets`, `cargo test --workspace`, i18n parity 6/6, before/after

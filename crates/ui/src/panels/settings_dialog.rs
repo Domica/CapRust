@@ -219,6 +219,32 @@ fn show_appearance(
         }
     });
 
+    ui.add_space(space::L);
+    ui.label(egui::RichText::new(tr("set-appearance-preset")).strong());
+    ui.label(
+        egui::RichText::new(format!(
+            "{}: {}",
+            tr("set-appearance-preset"),
+            tr(theme.preset.label_key())
+        ))
+        .small()
+        .color(egui::Color32::from_gray(150)),
+    );
+    ui.horizontal_wrapped(|ui| {
+        for p in crate::theme::ThemePreset::all() {
+            if button::secondary(ui, tr(p.label_key())).clicked() {
+                // Explicit click only. Theme::apply never reads this
+                // field, so hand-edited colours stay hand-edited.
+                p.apply_to(theme);
+            }
+        }
+    });
+    ui.label(
+        egui::RichText::new(tr("set-appearance-preset-hint"))
+            .small()
+            .color(egui::Color32::from_gray(150)),
+    );
+
     ui.add_space(space::M);
 
     ui.horizontal(|ui| {

@@ -5,11 +5,12 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 ## [Unreleased]
 
 ### Added
+- **UI modernisation, phase 3 ("Identity").** Four curated theme presets (Midnight, Graphite, Violet, Light) in Settings → Appearance, explicit click only. Presets change just mode/accent/custom surface colours — track colours, waveform, playhead, clip border and fonts are never overwritten, and `Theme::apply` never re-applies a stored preset. The first-run welcome dialog now uses the shared elevation surfaces, token typography and numbered tour cards. EN/HR/DE/ES/IT strings added; i18n parity 6/6.
 - **UI modernisation, phase 2 ("Motion").** New `widgets::motion` helpers centralise eased transitions and a persisted "Reduce motion" accessibility switch in Settings → Appearance (EN/HR/DE/ES/IT). Switch knobs, toast fade/slide and the active timeline tool's accent underline share one curve and stable widget IDs. With reduced motion enabled, transitions jump to their final state and egui's animation repaints are skipped entirely.
 - **UI modernisation, phase 1 ("Surface").** New `widgets::surface` helpers derive elevation, gradients, bevels and icon weight from the active theme tokens. Dialogs use the shared elevation tier, toasts get a real fading shadow, the top toolbar gets a cached-free four-vertex gradient, and active timeline tools use a bold Phosphor face. The Modern layout now calls the shared bevel helper instead of its own copy. No behaviour, theme-persistence, i18n, export-graph or repaint changes.
 
 ### Notes
-- Costs: one 1xN mesh per toolbar repaint, panel-level shadows only, no per-clip tessellation, and about 0.5 MB more binary for the bold icon font. Motion requests repaints only for ~0.2 s after a state change, never in idle; reduced motion disables those repaints. Theme presets, modal scale-in and the 79 raw `ui.button` cleanups remain planned for later phases; the default `LayoutMode` is still `Default`. Old settings JSON without `reduce_motion` loads with the flag off.
+- Costs: one 1xN mesh per toolbar repaint, panel-level shadows only, no per-clip tessellation, and about 0.5 MB more binary for the bold icon font. Motion requests repaints only for ~0.2 s after a state change, never in idle; reduced motion disables those repaints. Modal scale-in and the 79 raw `ui.button` cleanups remain parked; the default `LayoutMode` is still `Default`. Old settings JSON without `reduce_motion` and old theme JSON without `preset` both load with their defaults.
 
 ## [0.9.47] - 2026-12-20
 
