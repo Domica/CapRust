@@ -3519,6 +3519,35 @@ fn show_sticker_placement(
         );
     }
 
+    // Named anchors are the camera-PiP workflow: pick a corner or edge
+    // instead of solving the travel-fraction x/y sliders by hand. The
+    // combo only writes the same OverlayPlacement a drag would write.
+    let active_anchor = caprust_core::clip::OverlayAnchor::ALL
+        .into_iter()
+        .find(|a| a.matches(&place, fa));
+    egui::ComboBox::from_label(tr("props-overlay-anchor"))
+        .selected_text(overlay_anchor_name(active_anchor))
+        .show_ui(ui, |ui| {
+            // Custom only labels an existing drag/value; it deliberately
+            // writes nothing back into the placement.
+            let _ = ui.selectable_label(active_anchor.is_none(), tr("props-overlay-anchor-custom"));
+            for anchor in caprust_core::clip::OverlayAnchor::ALL {
+                if ui
+                    .selectable_label(
+                        active_anchor == Some(anchor),
+                        overlay_anchor_name(Some(anchor)),
+                    )
+                    .clicked()
+                {
+                    set_overlay(
+                        clip,
+                        state,
+                        Some(anchor.placement(scale, place.aspect, fa, place.rotation)),
+                    );
+                }
+            }
+        });
+
     let mut rotation = place.rotation;
     if ui
         .add(
@@ -3638,6 +3667,24 @@ fn show_sticker_placement(
                 }
             }
         });
+}
+
+/// UI label for an overlay anchor. `None` means the placement is a
+/// custom drag/value that does not match any named preset.
+fn overlay_anchor_name(anchor: Option<caprust_core::clip::OverlayAnchor>) -> String {
+    use caprust_core::clip::OverlayAnchor as A;
+    match anchor {
+        None => tr("props-overlay-anchor-custom").to_string(),
+        Some(A::Centre) => tr("props-overlay-anchor-centre").to_string(),
+        Some(A::Left) => tr("props-overlay-anchor-left").to_string(),
+        Some(A::Right) => tr("props-overlay-anchor-right").to_string(),
+        Some(A::Top) => tr("props-overlay-anchor-top").to_string(),
+        Some(A::Bottom) => tr("props-overlay-anchor-bottom").to_string(),
+        Some(A::TopLeft) => tr("props-overlay-anchor-top-left").to_string(),
+        Some(A::TopRight) => tr("props-overlay-anchor-top-right").to_string(),
+        Some(A::BottomLeft) => tr("props-overlay-anchor-bottom-left").to_string(),
+        Some(A::BottomRight) => tr("props-overlay-anchor-bottom-right").to_string(),
+    }
 }
 
 /// The animations the render path knows. Anything else is stored but

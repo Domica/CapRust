@@ -43,6 +43,8 @@ pub struct TimelineToolEvents {
     /// clip on the selected clip's track, sequentially.
     pub captions_all_clicked: bool,
     pub narration_clicked: bool,
+    /// Camera icon: opens the camera-overlay modal (import or live take).
+    pub camera_clicked: bool,
     /// Click on the download-models icon. Opens the model prompt for
     /// the model family with the most missing entries.
     pub download_models_clicked: bool,
@@ -302,6 +304,12 @@ pub fn show(
         if icon_action(ui, ph::MICROPHONE, &tr("tt-narration"), true) {
             state.narration_enabled = true;
             ev.narration_clicked = true;
+        }
+        // --- Camera overlay ---
+        // Opens the same modal for an imported video or a live take;
+        // both are inserted as one overlay clip at the playhead.
+        if icon_action(ui, ph::CAMERA, &tr("tt-camera"), true) {
+            ev.camera_clicked = true;
         }
 
         // --- Download models ---

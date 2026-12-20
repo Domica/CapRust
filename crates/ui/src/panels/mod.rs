@@ -1,4 +1,5 @@
 pub mod asset_browser;
+pub mod camera_input;
 pub mod clip_properties;
 pub mod export_dialog;
 pub mod export_window;

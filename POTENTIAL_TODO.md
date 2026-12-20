@@ -120,7 +120,8 @@ SeparateAudioCommand (`audio_detached = true`) instead.
 Goal: use the phone as a webcam-style picture-in-picture / reaction bubble
 over the main video, Twitch- or TikTok-style. Size must be adjustable, and
 placement must offer left / right / top / bottom plus the four diagonal
-corners. NOT STARTED — do not code until the user chooses the transport.
+corners. STATUS 2026-12-20: phases A/B implemented in the working tree
+(unreleased); phase C (OBS-style scenes/sources) parked.
 
 Current state (checked in code, not guessed):
 - There is no video capture device input. The Android editor shows a JPEG
@@ -163,6 +164,14 @@ MVP path:
 6. Tests: `at_centre`/`frame_box` for all nine anchors, placement survival
    through save/load, and a preview/export filtergraph regression for a
    scaled corner overlay.
+
+Phase C (parked, needs its own go-ahead): green-screen / chroma key is
+already implemented for every Video/Image clip (`ChromaKeySpec`, Clip
+properties → Chroma key, ffmpeg `chromakey` at `export_graph.rs:688`), so
+the camera overlay inherits it without new code. The rest of an OBS-like
+setup — named scenes, a source list with per-source z-order and filters,
+hotkeys, and a virtual-camera output — is a separate feature, not part of
+the A/B camera-overlay rollout.
 
 ### Pending decisions (already discussed, not in this plan)
 

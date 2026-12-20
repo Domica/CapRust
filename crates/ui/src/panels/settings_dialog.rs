@@ -974,6 +974,50 @@ fn show_paths(
             });
             ui.end_row();
 
+            ui.label(tr("set-paths-camera-recordings"));
+            ui.horizontal(|ui| {
+                let mut d = settings.camera_recordings_dir.clone().unwrap_or_default();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut d)
+                            .desired_width(280.0)
+                            .hint_text(tr("set-paths-camera-folder-auto")),
+                    )
+                    .changed()
+                {
+                    settings.camera_recordings_dir =
+                        if d.trim().is_empty() { None } else { Some(d) };
+                }
+                if button::secondary(ui, tr("new-button-browse")).clicked() {
+                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                        settings.camera_recordings_dir = Some(dir.to_string_lossy().to_string());
+                    }
+                }
+                if settings.camera_recordings_dir.is_some()
+                    && button::icon(ui, egui_phosphor::regular::X, &tr("set-backup-sync-clear"))
+                        .clicked()
+                {
+                    settings.camera_recordings_dir = None;
+                }
+            });
+            ui.end_row();
+
+            ui.label(tr("set-camera-device"));
+            ui.horizontal(|ui| {
+                let mut d = settings.camera_device.clone().unwrap_or_default();
+                if ui
+                    .add(
+                        egui::TextEdit::singleline(&mut d)
+                            .desired_width(280.0)
+                            .hint_text(tr("set-camera-device-hint")),
+                    )
+                    .changed()
+                {
+                    settings.camera_device = if d.trim().is_empty() { None } else { Some(d) };
+                }
+            });
+            ui.end_row();
+
             ui.label(tr("set-paths-luts"));
             ui.horizontal(|ui| {
                 let mut d = settings.lut_cache_dir.clone().unwrap_or_default();

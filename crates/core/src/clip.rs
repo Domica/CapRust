@@ -844,6 +844,101 @@ fn default_aspect() -> f32 {
     1.0
 }
 
+/// A named anchor for an overlay bubble (camera PiP, reaction frame,
+/// sticker). The nine positions cover the four edges, the four corners
+/// and the centre. This is UI sugar over `OverlayPlacement::at_centre`:
+/// the stored model still only has `x`/`y`, so old projects and the drag
+/// handle keep working unchanged.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OverlayAnchor {
+    /// Middle of the frame.
+    #[default]
+    Centre,
+    /// Flush with the left edge, vertically centred.
+    Left,
+    /// Flush with the right edge, vertically centred.
+    Right,
+    /// Flush with the top edge, horizontally centred.
+    Top,
+    /// Flush with the bottom edge, horizontally centred.
+    Bottom,
+    /// Top-left corner.
+    TopLeft,
+    /// Top-right corner.
+    TopRight,
+    /// Bottom-left corner.
+    BottomLeft,
+    /// Bottom-right corner — the Twitch/TikTok webcam default.
+    BottomRight,
+}
+
+impl OverlayAnchor {
+    /// All anchors in the order the properties panel shows them.
+    pub const ALL: [Self; 9] = [
+        Self::Centre,
+        Self::Left,
+        Self::Right,
+        Self::Top,
+        Self::Bottom,
+        Self::TopLeft,
+        Self::TopRight,
+        Self::BottomLeft,
+        Self::BottomRight,
+    ];
+
+    /// Where the box's centre has to be for the box to touch this
+    /// anchor. Edges and corners are *flush*, not centre-on-edge: a
+    /// camera bubble at `Left` must not lose half of itself off-screen.
+    pub fn target_centre(
+        self,
+        scale: f32,
+        aspect: f32,
+        frame_aspect: f32,
+        rotation: f32,
+    ) -> (f32, f32) {
+        let probe = OverlayPlacement::at_centre(0.5, 0.5, scale, aspect, frame_aspect, rotation);
+        let (w, h) = probe.sized(0.0, frame_aspect);
+        match self {
+            Self::Centre => (0.5, 0.5),
+            Self::Left => (w / 2.0, 0.5),
+            Self::Right => (1.0 - w / 2.0, 0.5),
+            Self::Top => (0.5, h / 2.0),
+            Self::Bottom => (0.5, 1.0 - h / 2.0),
+            Self::TopLeft => (w / 2.0, h / 2.0),
+            Self::TopRight => (1.0 - w / 2.0, h / 2.0),
+            Self::BottomLeft => (w / 2.0, 1.0 - h / 2.0),
+            Self::BottomRight => (1.0 - w / 2.0, 1.0 - h / 2.0),
+        }
+    }
+
+    /// Build the exact placement for this anchor. Scale is clamped by
+    /// the same `at_centre` path a drag goes through, so a preset can
+    /// never produce geometry the export filter would reject.
+    pub fn placement(
+        self,
+        scale: f32,
+        aspect: f32,
+        frame_aspect: f32,
+        rotation: f32,
+    ) -> OverlayPlacement {
+        let (cx, cy) = self.target_centre(scale, aspect, frame_aspect, rotation);
+        OverlayPlacement::at_centre(cx, cy, scale, aspect, frame_aspect, rotation)
+    }
+
+    /// Whether a stored placement is already at this anchor. Used only
+    /// to keep the combo's selected label honest after a drag or a
+    /// project load; nothing is written back into the model.
+    pub fn matches(self, place: &OverlayPlacement, frame_aspect: f32) -> bool {
+        if place.full_frame {
+            return false;
+        }
+        let (cx, cy) = place.centre(frame_aspect);
+        let (tx, ty) = self.target_centre(place.scale, place.aspect, frame_aspect, place.rotation);
+        (cx - tx).abs() < 0.01 && (cy - ty).abs() < 0.01
+    }
+}
+
 /// Where a clip sits on the frame when it is an overlay rather than the
 /// frame itself.
 ///
@@ -1096,6 +1191,13 @@ impl OverlayPlacement {
             animation: None,
             full_frame: false,
         }
+    }
+
+    /// Starting geometry for a camera/reaction bubble: a quarter of the
+    /// frame tall, flush in the bottom-right corner. `aspect` is the
+    /// camera source's width/height and `frame_aspect` the project's.
+    pub fn default_camera(aspect: f32, frame_aspect: f32) -> Self {
+        OverlayAnchor::BottomRight.placement(0.28, aspect, frame_aspect, 0.0)
     }
 }
 
@@ -2116,6 +2218,73 @@ mod cue_window_tests {
         }
         .frame_box(FRAME_ASPECT);
         assert!((t + h - 1.0).abs() < 1e-6, "not flush bottom at 1");
+    }
+
+    #[test]
+    fn overlay_anchors_are_flush_or_centred() {
+        use super::OverlayAnchor;
+
+        let fa = FRAME_ASPECT;
+        let src_aspect = 1.777;
+        for anchor in OverlayAnchor::ALL {
+            let p = anchor.placement(0.28, src_aspect, fa, 0.0);
+            let (l, t, w, h) = p.frame_box(fa);
+            let (cx, cy) = p.centre(fa);
+            match anchor {
+                OverlayAnchor::Centre => {
+                    assert!((cx - 0.5).abs() < 1e-5, "centre x off");
+                    assert!((cy - 0.5).abs() < 1e-5, "centre y off");
+                }
+                OverlayAnchor::Left => {
+                    assert!(l.abs() < 1e-5, "left not flush");
+                    assert!((cy - 0.5).abs() < 1e-5, "left not vertically centred");
+                }
+                OverlayAnchor::Right => {
+                    assert!((l + w - 1.0).abs() < 1e-5, "right not flush");
+                    assert!((cy - 0.5).abs() < 1e-5, "right not vertically centred");
+                }
+                OverlayAnchor::Top => {
+                    assert!(t.abs() < 1e-5, "top not flush");
+                    assert!((cx - 0.5).abs() < 1e-5, "top not horizontally centred");
+                }
+                OverlayAnchor::Bottom => {
+                    assert!((t + h - 1.0).abs() < 1e-5, "bottom not flush");
+                    assert!((cx - 0.5).abs() < 1e-5, "bottom not horizontally centred");
+                }
+                OverlayAnchor::TopLeft => {
+                    assert!(l.abs() < 1e-5 && t.abs() < 1e-5, "top-left not flush");
+                }
+                OverlayAnchor::TopRight => {
+                    assert!((l + w - 1.0).abs() < 1e-5, "top-right x not flush");
+                    assert!(t.abs() < 1e-5, "top-right y not flush");
+                }
+                OverlayAnchor::BottomLeft => {
+                    assert!(l.abs() < 1e-5, "bottom-left x not flush");
+                    assert!((t + h - 1.0).abs() < 1e-5, "bottom-left y not flush");
+                }
+                OverlayAnchor::BottomRight => {
+                    assert!((l + w - 1.0).abs() < 1e-5, "bottom-right x not flush");
+                    assert!((t + h - 1.0).abs() < 1e-5, "bottom-right y not flush");
+                }
+            }
+            assert!(
+                anchor.matches(&p, fa),
+                "anchor {anchor:?} does not match itself"
+            );
+        }
+    }
+
+    #[test]
+    fn camera_default_is_bottom_right_and_fits() {
+        use super::{OverlayAnchor, OverlayPlacement};
+
+        let fa = 1.777;
+        let p = OverlayPlacement::default_camera(1.0, fa);
+        assert!(OverlayAnchor::BottomRight.matches(&p, fa));
+        assert!(p.scale <= p.max_scale(fa) + 1e-6);
+        let (l, t, w, h) = p.frame_box(fa);
+        assert!((l + w - 1.0).abs() < 1e-5);
+        assert!((t + h - 1.0).abs() < 1e-5);
     }
 
     /// A drag works by choosing a centre and asking for the placement

@@ -498,6 +498,13 @@ pub struct CapRustApp {
     /// Playhead position at which the current take started, so the
     /// finished WAV lands where the user heard the preview.
     pub voice_record_start_ms: Option<u64>,
+    /// Modal state for imported / live camera overlays.
+    pub camera_input: crate::panels::camera_input::CameraInputState,
+    /// Live camera recorder, Some while a take is in progress.
+    pub camera_recorder: Option<caprust_media_io::camera_recorder::RecorderHandle>,
+    /// Playhead where the current camera take began, so the finished
+    /// clip lands where the user was watching.
+    pub camera_record_start_ms: Option<u64>,
     /// Receiver for an in-flight auto-reframe analysis (Phase P2c-3b).
     pub reframe_rx:
         Option<std::sync::mpsc::Receiver<Result<crate::media_jobs::ReframeResult, String>>>,
@@ -1665,6 +1672,7 @@ impl CapRustApp {
             ..MediaBinState::default()
         };
         let update_rx = spawn_update_check(&settings);
+        let camera_device = settings.camera_device.clone().unwrap_or_default();
         let mut app = Self {
             mode: AppMode::StartScreen,
             project: ProjectState::default(),
@@ -1756,6 +1764,12 @@ impl CapRustApp {
             narration_rx: None,
             voice_recorder: None,
             voice_record_start_ms: None,
+            camera_input: crate::panels::camera_input::CameraInputState {
+                device: camera_device,
+                ..Default::default()
+            },
+            camera_recorder: None,
+            camera_record_start_ms: None,
             reframe_rx: None,
             reframe_job_id: None,
             bg_removal_rx: None,
@@ -4183,6 +4197,12 @@ impl CapRustApp {
             self.project.models_mut().scan_local(&models_dir);
             self.narration_input.open = true;
         }
+        if ev.camera_clicked {
+            // Sync the device field with persisted settings each time;
+            // untrusted settings imports keep this machine-local value.
+            self.camera_input.device = self.settings.camera_device.clone().unwrap_or_default();
+            self.camera_input.open = true;
+        }
     }
 
     /// Spawn a background Piper synthesis job. See `NarrationRequest`.
@@ -4359,6 +4379,178 @@ impl CapRustApp {
             duration_ms,
             at_ms
         );
+    }
+
+    /// Import a recorded video (or a finished live take) as one overlay
+    /// clip. It goes on the ordinary video lane with `Clip::overlay` set,
+    /// the same model stickers and frames use, so preview and export
+    /// already know how to composite it. `AddClipCommand` avoids the
+    /// ripple that would push the underlying edit sideways.
+    fn import_overlay_video(&mut self, path: &std::path::Path, at_ms: Option<u64>) {
+        use caprust_core::{commands::add_media::AddMediaCommand, MediaKind};
+
+        if !path.is_file() {
+            self.toast_error(format!(
+                "{}: {}",
+                tr("toast-camera-import-failed"),
+                path.display()
+            ));
+            return;
+        }
+        let path_str = path.to_string_lossy().into_owned();
+        let cmd = AddMediaCommand::new(path_str.clone(), MediaKind::Video);
+        if let Err(e) = self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+            self.toast_error(format!("{}: {e}", tr("toast-camera-import-failed")));
+            return;
+        }
+
+        let probe = self
+            .ffmpeg_status
+            .ffprobe
+            .as_ref()
+            .and_then(|p| caprust_media_io::ffprobe::probe(std::path::Path::new(p), path).ok());
+        let duration_ms = probe
+            .as_ref()
+            .map(|p| p.duration_ms.max(500))
+            .unwrap_or(3_000);
+        let source_aspect = probe
+            .as_ref()
+            .and_then(|p| match (p.width, p.height) {
+                (Some(w), Some(h)) if h > 0 => Some(w as f32 / h as f32),
+                _ => None,
+            })
+            .unwrap_or(16.0 / 9.0);
+        if let Some(item) = self
+            .project
+            .media_mut()
+            .items
+            .iter_mut()
+            .find(|m| m.path == path_str)
+        {
+            item.duration_ms = duration_ms;
+        }
+        let Some(item) = self
+            .project
+            .media()
+            .items
+            .iter()
+            .find(|m| m.path == path_str)
+            .cloned()
+        else {
+            self.toast_error(tr("toast-camera-import-failed"));
+            return;
+        };
+        self.job_runner.enqueue(
+            &item,
+            self.ffmpeg_status
+                .ffmpeg
+                .clone()
+                .map(std::path::PathBuf::from),
+            self.ffmpeg_status
+                .ffprobe
+                .clone()
+                .map(std::path::PathBuf::from),
+        );
+
+        let lane = self.sticker_track_index();
+        let (pw, ph) = self
+            .project
+            .aspect_ratio
+            .dimensions(self.project.base_resolution);
+        let frame_aspect = pw as f32 / ph.max(1) as f32;
+        let at_ms = at_ms.unwrap_or(self.playhead_ms);
+        let mut clip = caprust_core::Clip::new_video(&path_str, lane, at_ms, duration_ms);
+        clip.media_id = Some(item.id);
+        clip.source_duration_ms = duration_ms;
+        clip.overlay = Some(caprust_core::OverlayPlacement::default_camera(
+            source_aspect,
+            frame_aspect,
+        ));
+        let clip_id = clip.id;
+        let cmd = caprust_core::commands::add_clip::AddClipCommand::new(clip);
+        if let Err(e) = self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+            self.toast_error(format!("{}: {e}", tr("toast-camera-import-failed")));
+            return;
+        }
+        self.selected_clips = vec![clip_id];
+        self.toast(tr("toast-camera-imported"));
+        tracing::info!(
+            "camera overlay imported: {} ({}ms, {:.3} aspect) at {}",
+            path_str,
+            duration_ms,
+            source_aspect,
+            at_ms
+        );
+    }
+
+    /// Start a live camera take into the configured camera folder.
+    /// The device text from the modal is persisted so the next session
+    /// can start the same webcam or phone stream without retyping it.
+    fn start_camera_recording(&mut self) -> Result<(), String> {
+        let ffmpeg = self
+            .ffmpeg_status
+            .ffmpeg
+            .clone()
+            .ok_or_else(|| tr("toast-camera-needs-ffmpeg").to_string())?;
+        let device = self.camera_input.device.trim().to_string();
+        self.settings.camera_device = if device.is_empty() {
+            None
+        } else {
+            Some(device.clone())
+        };
+        let input = caprust_media_io::camera_recorder::CameraInput::from_setting(Some(&device));
+
+        let dir = self.settings.effective_camera_recordings_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| format!("mkdir: {e}"))?;
+        let millis = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let path = dir.join(format!("camera-{millis}.mp4"));
+        let handle =
+            caprust_media_io::camera_recorder::start(std::path::Path::new(&ffmpeg), &path, &input)
+                .map_err(|e| format!("{e:#}"))?;
+        self.camera_recorder = Some(handle);
+        self.camera_record_start_ms = Some(self.playhead_ms);
+        self.camera_input.recording = true;
+        self.camera_input.record_elapsed_ms = Some(0);
+        self.toast(tr("toast-camera-recording-started"));
+        tracing::info!(
+            "camera recording started at {} (playhead {}, input {:?})",
+            path.display(),
+            self.playhead_ms,
+            input
+        );
+        Ok(())
+    }
+
+    /// Poll once per frame. The take is inserted where recording began,
+    /// matching the voice recorder's contract.
+    fn drain_camera_recorder(&mut self) {
+        let elapsed = self
+            .camera_recorder
+            .as_ref()
+            .map(|r| r.elapsed().as_millis() as u64);
+        self.camera_input.recording = elapsed.is_some();
+        self.camera_input.record_elapsed_ms = elapsed;
+
+        let Some(result) = self.camera_recorder.as_mut().and_then(|r| r.try_take()) else {
+            return;
+        };
+        self.camera_recorder = None;
+        self.camera_input.recording = false;
+        self.camera_input.record_elapsed_ms = None;
+        let at_ms = self.camera_record_start_ms.take();
+        match result {
+            Ok(recording) => {
+                self.import_overlay_video(&recording.path, at_ms);
+                self.toast(tr("toast-camera-recording-saved"));
+            }
+            Err(e) => {
+                tracing::error!("camera recording failed: {e}");
+                self.toast_error(format!("{}: {e}", tr("toast-camera-recording-failed")));
+            }
+        }
     }
 
     /// Kick off an auto-reframe analysis for the given clip. Requires
@@ -16570,6 +16762,7 @@ impl eframe::App for CapRustApp {
         self.drain_caption_job();
         self.drain_narration_job();
         self.drain_voice_recorder();
+        self.drain_camera_recorder();
         self.drain_reframe_job();
         self.drain_beat_job();
         self.drain_bg_removal_job();
@@ -16873,6 +17066,31 @@ impl eframe::App for CapRustApp {
             }
             if n_ev.closed {
                 self.narration_input.open = false;
+            }
+        }
+        if self.camera_input.open {
+            let c_ev = crate::panels::camera_input::show(ctx, &mut self.camera_input);
+            if c_ev.import_clicked {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("Video", &["mp4", "mov", "mkv", "webm", "avi", "m4v", "wmv"])
+                    .pick_file()
+                {
+                    self.import_overlay_video(&path, None);
+                    self.camera_input.open = false;
+                }
+            }
+            if c_ev.record_clicked {
+                if let Some(mut recorder) = self.camera_recorder.take() {
+                    // The worker finalises the MP4 and drain_camera_recorder
+                    // inserts it on the next frame.
+                    recorder.stop();
+                    self.camera_recorder = Some(recorder);
+                } else if let Err(e) = self.start_camera_recording() {
+                    self.toast_error(format!("{}: {e}", tr("toast-camera-recording-failed")));
+                }
+            }
+            if c_ev.closed {
+                self.camera_input.open = false;
             }
         }
     }

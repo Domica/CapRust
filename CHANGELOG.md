@@ -2,6 +2,17 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [Unreleased]
+
+### Added
+- **Camera overlay from a recorded video.** The camera icon in the timeline toolbar opens a modal with "Use recorded video". The file goes into the media bin, is probed for duration/aspect, and is inserted as one `Clip::new_video` on the ordinary video lane with `OverlayPlacement::default_camera` — a 28 %-tall bubble flush in the bottom-right corner. `AddClipCommand` keeps the underlying edit from rippling.
+- **Live camera capture.** The same modal accepts a device name/path/index or a stream URL (e.g. `rtsp://...`) and records it with the shipped ffmpeg into `<recordings_dir>/camera`. Stopping sends `q` so the MP4 finalises; the take is inserted at the playhead where recording began. No new dependency and no live socket in the export graph.
+- **Nine overlay anchors.** Properties now has an Anchor combo (centre, left, right, top, bottom, four corners) backed by `OverlayAnchor::at_centre`, so camera/reaction bubbles can be placed without solving travel-fraction x/y by hand. The existing scale slider and preview drag still work.
+- **Camera settings.** `camera_recordings_dir` (default `<recordings_dir>/camera`) and `camera_device` are editable in Settings → Paths and preserved on untrusted settings import. Added EN/HR/DE/ES/IT strings; i18n parity 6/6.
+
+### Notes
+- Green-screen/chroma key already works on every Video/Image clip (`ChromaKeySpec`, ffmpeg `chromakey`), so camera overlays inherit it. OBS-style named scenes/lists/hotkeys/virtual camera output remain parked in `POTENTIAL_TODO.md` as phase C.
+
 ## [0.9.46] - 2026-12-20
 
 ### Added

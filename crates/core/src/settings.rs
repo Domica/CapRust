@@ -160,6 +160,14 @@ pub struct AppSettings {
     /// `<recordings_dir>/voice` (see `effective_voice_recordings_dir`).
     #[serde(default)]
     pub voice_recordings_dir: Option<String>,
+    /// Optional folder for camera overlay takes. None or empty =
+    /// `<recordings_dir>/camera` (see `effective_camera_recordings_dir`).
+    #[serde(default)]
+    pub camera_recordings_dir: Option<String>,
+    /// Camera device name, path or stream URL used by live capture.
+    /// Empty = platform default. Machine-local, like the capture folders.
+    #[serde(default)]
+    pub camera_device: Option<String>,
     /// Optional folder for cached custom LUT (.cube) files. None or
     /// empty = `%APPDATA%/CapRust/luts` (see `effective_lut_cache_dir`).
     #[serde(default)]
@@ -428,6 +436,8 @@ impl Default for AppSettings {
             screenshots_dir: None,
             recordings_dir: None,
             voice_recordings_dir: None,
+            camera_recordings_dir: None,
+            camera_device: None,
             lut_cache_dir: None,
             clap_dir: None,
             autosave_minutes: default_autosave_minutes(),
@@ -657,6 +667,17 @@ impl AppSettings {
         self.effective_recordings_dir().join("voice")
     }
 
+    /// Resolved camera-take path: user override, else a `camera`
+    /// subfolder of the screen-recordings directory. Never empty.
+    pub fn effective_camera_recordings_dir(&self) -> std::path::PathBuf {
+        if let Some(d) = self.camera_recordings_dir.as_ref() {
+            if !d.trim().is_empty() {
+                return std::path::PathBuf::from(d);
+            }
+        }
+        self.effective_recordings_dir().join("camera")
+    }
+
     /// Custom LUT (.cube) cache directory. Falls back to
     /// `%APPDATA%/CapRust/luts` when unset.
     pub fn effective_lut_cache_dir(&self) -> std::path::PathBuf {
@@ -783,6 +804,8 @@ impl AppSettings {
         loaded.screenshots_dir = self.screenshots_dir.take();
         loaded.recordings_dir = self.recordings_dir.take();
         loaded.voice_recordings_dir = self.voice_recordings_dir.take();
+        loaded.camera_recordings_dir = self.camera_recordings_dir.take();
+        loaded.camera_device = self.camera_device.take();
         *self = loaded;
     }
 
@@ -1334,6 +1357,28 @@ mod tests {
     }
 
     #[test]
+    fn camera_recordings_dir_defaults_to_recordings_subfolder() {
+        let s = AppSettings {
+            recordings_dir: Some("D:/rec".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            s.effective_camera_recordings_dir(),
+            std::path::PathBuf::from("D:/rec").join("camera")
+        );
+
+        let custom = AppSettings {
+            recordings_dir: Some("D:/rec".into()),
+            camera_recordings_dir: Some("D:/camera".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            custom.effective_camera_recordings_dir(),
+            std::path::PathBuf::from("D:/camera")
+        );
+    }
+
+    #[test]
     fn capture_dir_override_wins_blank_falls_back() {
         let s = AppSettings {
             screenshots_dir: Some("D:/shots".into()),
@@ -1356,18 +1401,27 @@ mod tests {
             screenshots_dir: Some("D:/shots".into()),
             recordings_dir: Some("D:/rec".into()),
             voice_recordings_dir: Some("D:/voice".into()),
+            camera_recordings_dir: Some("D:/camera".into()),
+            camera_device: Some("rtsp://192.168.1.50/stream".into()),
             ..Default::default()
         };
         let loaded = AppSettings {
             screenshots_dir: Some("/tmp/evil".into()),
             recordings_dir: None,
             voice_recordings_dir: None,
+            camera_recordings_dir: None,
+            camera_device: None,
             ..Default::default()
         };
         local.replace_from_untrusted(loaded);
         assert_eq!(local.screenshots_dir.as_deref(), Some("D:/shots"));
         assert_eq!(local.recordings_dir.as_deref(), Some("D:/rec"));
         assert_eq!(local.voice_recordings_dir.as_deref(), Some("D:/voice"));
+        assert_eq!(local.camera_recordings_dir.as_deref(), Some("D:/camera"));
+        assert_eq!(
+            local.camera_device.as_deref(),
+            Some("rtsp://192.168.1.50/stream")
+        );
     }
 
     #[test]
