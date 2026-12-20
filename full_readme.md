@@ -13,7 +13,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.47-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.48-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -27,7 +27,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.47-win64-setup.exe`.
+1. Run `CapRust-0.9.48-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -417,6 +417,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.48** | 2026-12-20 | UI modernisation in three phases: shared elevation surfaces, gradients and bold active icons; eased micro-interactions with a Reduce motion switch; four curated theme presets that never overwrite hand-edited colours, plus a refreshed first-run welcome tour. Default layout and all editor behaviour unchanged. |
 | **0.9.47** | 2026-12-20 | Camera overlay: import an already recorded video as a picture-in-picture bubble, or record a live camera / RTSP stream with the shipped ffmpeg into `<recordings_dir>/camera`. Adjustable size and nine anchors (centre, four edges, four corners); chroma key/green screen works because the overlay is a normal Video clip. New `camera_recordings_dir` and `camera_device` settings in Paths, all five UI languages updated. |
 | **0.9.46** | 2026-12-20 | Own-voice narration: one-click import of a local audio file as a clip at the playhead, plus live microphone recording over the playing preview, saved as WAV under a configurable `recordings_dir/voice` folder and inserted as one audio clip. All five UI languages updated. |
 | **0.9.45** | 2026-12-20 | Transition easing on every transition (linear/ease-in/ease-out/ease-in-out via timestamp warping, including slide/wipe/zoom xfades), audio EQ presets (Off/Voice/Podcast/Music) and five new sticker animations (fade in, fade out, swing, plus float and pulse now exposed in the picker). All five UI languages updated. |

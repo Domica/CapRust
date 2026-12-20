@@ -4,6 +4,16 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.48 (2026-12-20)
+
+- UI modernisation phases 1-3 — DONE. Surface helpers, shared motion with
+  a Reduce motion switch, and four explicit theme presets; default
+  `LayoutMode` stayed `Default` and the export graph was untouched.
+- Still parked from the UI plan: modal scale-in and replacing the 79 raw
+  `ui.button` call sites. No screenshots or measured frame-time yet.
+
+---
+
 ## Implemented in 0.9.47 (2026-12-20)
 
 - Import an already recorded video as one overlay clip with adjustable

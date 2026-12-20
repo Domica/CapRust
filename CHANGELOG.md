@@ -2,7 +2,7 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
-## [Unreleased]
+## [0.9.48] - 2026-12-20
 
 ### Added
 - **UI modernisation, phase 3 ("Identity").** Four curated theme presets (Midnight, Graphite, Violet, Light) in Settings → Appearance, explicit click only. Presets change just mode/accent/custom surface colours — track colours, waveform, playhead, clip border and fonts are never overwritten, and `Theme::apply` never re-applies a stored preset. The first-run welcome dialog now uses the shared elevation surfaces, token typography and numbered tour cards. EN/HR/DE/ES/IT strings added; i18n parity 6/6.
@@ -11,6 +11,7 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ### Notes
 - Costs: one 1xN mesh per toolbar repaint, panel-level shadows only, no per-clip tessellation, and about 0.5 MB more binary for the bold icon font. Motion requests repaints only for ~0.2 s after a state change, never in idle; reduced motion disables those repaints. Modal scale-in and the 79 raw `ui.button` cleanups remain parked; the default `LayoutMode` is still `Default`. Old settings JSON without `reduce_motion` and old theme JSON without `preset` both load with their defaults.
+- Version bumped to 0.9.48 across the Rust workspace, both Android modules (`versionCode` 42), README, full_readme, docs landing page and CHANGELOG.
 
 ## [0.9.47] - 2026-12-20
 
