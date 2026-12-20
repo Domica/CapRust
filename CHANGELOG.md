@@ -2,6 +2,17 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [0.9.44] - 2026-12-20
+
+### Added
+- **Saved effect stacks.** Clip properties can name and save the current clip's effect list, per-effect strengths and transition length as an app-wide preset (`AppSettings::effect_presets`, JSON round-trip tested). Saved stacks are applied in one undoable `ApplyEffectPresetCommand`; a live xfade keeps its exact overlap because the preset goes through `SetTransitionDurationCommand`, and undo restores the whole clip list so followers do not drift. Deleting a preset and replacing one by name (case-insensitive) are covered by core tests.
+- **Editable effect strength.** The Applied Effects list now has a 0..=4 slider per effect, committed through `SetEffectAmountCommand` so each drag is one undo step. Previously every added effect was fixed at amount 1.0.
+- **Three title text animations.** `TextEffectKind` gains `typewriter`, `fade_in_out` and `bounce`. Typewriter emits one drawtext per character (capped at 60) revealed over `period` seconds; fade uses an alpha ramp bound to the clip duration; bounce is a one-off vertical hop in the drawtext `y` expression. Preview and export share the ffmpeg graph. Title-only: captions keep their existing libass karaoke path. New export-graph tests cover all three.
+
+### Changed
+- README/full_readme effect count corrected from 40 to 45 to match `crates/core/src/presets.rs`; all five UI locales gained the new preset and text-effect strings (i18n parity 6/6).
+- Version bumped to 0.9.44 across the Rust workspace, both Android modules (`versionCode` 38), README, full_readme, docs landing page and CHANGELOG.
+
 ## [0.9.43] - 2026-12-18
 
 ### Added

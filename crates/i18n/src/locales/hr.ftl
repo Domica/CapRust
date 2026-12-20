@@ -295,6 +295,10 @@ props-text-effect-none = Ništa
 props-text-effect-blink = Treptanje
 props-text-effect-pulse = Pulsiranje
 props-text-effect-color-cycle = Ciklus boja
+props-text-effect-typewriter = Pisaći stroj
+props-text-effect-fade-in-out = Pojavi se / nestani
+props-text-effect-bounce = Poskok
+props-text-effect-title-only = Samo za naslove
 props-text-effect-period = Perioda (s)
 props-text-effect-amount = Količina
 props-tab-video = Video
@@ -424,6 +428,14 @@ props-sound-chipmunk = Vjeverica
 props-sound-wip = (Dolazi s audio-engine PR-om.)
 props-effects-empty = Nema odabranog efekta.
 props-effects-hint = Odaberi filter, tranziciju ili audio efekt iz lijevog panela da ga pridružiš ovom isječku.
+props-fx-amount = Jačina efekta
+props-preset-title = Spremljeni setovi efekata
+props-preset-save = Spremi
+props-preset-empty = Još nema spremljenih setova. Imenuj trenutni set i pritisni Spremi.
+props-preset-apply = Primijeni
+toast-preset-saved = Set efekata spremljen
+toast-preset-applied = Set efekata primijenjen
+toast-preset-deleted = Set efekata izbrisan
 
 # Export window
 exp-title =  Izvoz videa

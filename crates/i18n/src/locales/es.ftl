@@ -295,6 +295,10 @@ props-text-effect-none = Ninguno
 props-text-effect-blink = Parpadeo
 props-text-effect-pulse = Pulso
 props-text-effect-color-cycle = Ciclo de color
+props-text-effect-typewriter = Máquina de escribir
+props-text-effect-fade-in-out = Fundido de entrada y salida
+props-text-effect-bounce = Salto
+props-text-effect-title-only = Solo para títulos
 props-text-effect-period = Periodo (s)
 props-text-effect-amount = Intensidad
 props-tab-video = Vídeo
@@ -424,6 +428,14 @@ props-sound-chipmunk = Ardilla
 props-sound-wip = (Pendiente en el PR del motor de audio.)
 props-effects-empty = Ningún efecto seleccionado.
 props-effects-hint = Elige un filtro, transición o efecto de audio del panel izquierdo para aplicarlo a este clip.
+props-fx-amount = Intensidad del efecto
+props-preset-title = Pilas de efectos guardadas
+props-preset-save = Guardar
+props-preset-empty = Aún no hay pilas guardadas. Nombra la pila actual y pulsa Guardar.
+props-preset-apply = Aplicar
+toast-preset-saved = Pila de efectos guardada
+toast-preset-applied = Pila de efectos aplicada
+toast-preset-deleted = Pila de efectos eliminada
 
 # Export window
 exp-title =  Exportar vídeo

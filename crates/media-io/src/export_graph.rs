@@ -277,7 +277,10 @@ fn build_voice_fx(telephone: bool, bass: bool, echo: bool, chipmunk: bool) -> St
 /// using ffmpeg's text-expansion (`%{eif:EXPR:x:2}`) to rotate the RGB
 /// components. Backslash-colon inside the expansion survives the
 /// filter parser and lets the expansion see the inner colon.
-fn build_text_effect_opts(effect: Option<&caprust_core::clip::TextEffect>) -> String {
+fn build_text_effect_opts(
+    effect: Option<&caprust_core::clip::TextEffect>,
+    clip_duration_sec: f64,
+) -> String {
     use caprust_core::clip::TextEffectKind;
     let Some(e) = effect else {
         return String::new();
@@ -303,6 +306,17 @@ fn build_text_effect_opts(effect: Option<&caprust_core::clip::TextEffect>) -> St
                 ph2 = 2.0 * ph,
             )
         }
+        TextEffectKind::FadeInOut => {
+            // `t` is clip-local because the text chain resets PTS. Both
+            // ramps use `period`; a period longer than half the clip
+            // would overlap, so clamp it to keep a visible middle.
+            let p = p.min((clip_duration_sec / 2.0).max(0.05));
+            let d = clip_duration_sec.max(p * 2.0);
+            format!(":alpha='min(1,max(0,t/{p:.3}))*min(1,max(0,({d:.3}-t)/{p:.3}))'")
+        }
+        // Both are render-time layout changes, applied where the
+        // drawtext x/y options are built, not as drawtext option suffixes.
+        TextEffectKind::Typewriter | TextEffectKind::Bounce => String::new(),
     }
 }
 
@@ -1220,7 +1234,7 @@ impl RenderPlan {
                     None if mx.abs() < 1e-4 => "(w-text_w)/2".to_string(),
                     None => format!("(w-text_w)/2+({mx:.4})*w"),
                 };
-                let y = match &traj_y {
+                let mut y = match &traj_y {
                     Some(e) => format!("{y_base}+(({e})-0.5)*h"),
                     None if my.abs() < 1e-4 => y_base.to_string(),
                     None => format!("{y_base}+({my:.4})*h"),
@@ -1228,7 +1242,21 @@ impl RenderPlan {
                 let fs = ((t.font_size as f64) * (t.motion.scale as f64))
                     .round()
                     .max(1.0) as i32;
-                let effect_opts = build_text_effect_opts(t.effect.as_ref());
+                let start = t.timeline_start_sec;
+                let end = start + t.duration_sec;
+                let effect_opts = build_text_effect_opts(t.effect.as_ref(), t.duration_sec);
+                // Bounce is a one-off vertical hop, so it belongs in
+                // the drawtext y expression rather than the alpha
+                // suffix used by the looping effects.
+                if let Some(e) = t.effect.as_ref() {
+                    if e.kind == caprust_core::clip::TextEffectKind::Bounce {
+                        let amp = (e.amount as f64).clamp(0.0, 1.0) * 0.12;
+                        let p = (e.period as f64).max(0.1);
+                        y = format!(
+                            "{y}+({amp:.4})*h*(1-cos(2*PI*t/{p:.3}))/2*if(lt(t,{p:.3}),1,0)"
+                        );
+                    }
+                }
                 // Style parameters. Any combination not matched falls
                 // back to plain white text.
                 let style_opts: String = match t.style.as_str() {
@@ -1244,20 +1272,70 @@ impl RenderPlan {
                     "handwrite" => ":font='Comic Sans MS'".into(),
                     _ => String::new(),
                 };
-                fg.push_str(&format!(
-                "[{v_prev}]drawtext=text='{escaped}':fontcolor=white:fontsize={fs}:x='{x_expr}':y='{y}'{style_opts}{effect_opts}:enable='between(t,{start:.6},{end:.6})'{fx_suffix}[v_txt{t_i}];",
-                v_prev = v_prev,
-                escaped = escaped,
-                fs = fs,
-                x_expr = x_expr,
-                y = y,
-                style_opts = style_opts,
-                effect_opts = effect_opts,
-                start = t.timeline_start_sec,
-                end = t.timeline_start_sec + t.duration_sec,
-                fx_suffix = fx_suffix,
-                t_i = t_i,
-            ));
+                let typewriter = t
+                    .effect
+                    .as_ref()
+                    .map(|e| e.kind == caprust_core::clip::TextEffectKind::Typewriter)
+                    == Some(true)
+                    && !t.content.is_empty();
+                if typewriter {
+                    // One drawtext per character, revealed in order over
+                    // `period` seconds. A fixed advance keeps every
+                    // character on the same baseline; measuring each
+                    // glyph would need N extra filter passes per frame.
+                    // The title is capped so a paragraph cannot turn a
+                    // preview into a hundred drawtext nodes.
+                    let e = t.effect.as_ref().expect("typewriter has effect");
+                    let p = (e.period as f64).max(0.2);
+                    let chars: Vec<char> = t.content.chars().take(60).collect();
+                    let n = chars.len();
+                    let char_w = fs as f64 * 0.62;
+                    let total_w = char_w * n as f64;
+                    for (i, ch) in chars.iter().enumerate() {
+                        let ch_esc = ch
+                            .to_string()
+                            .replace('\n', " ")
+                            .replace('\\', "\\\\")
+                            .replace(':', "\\:")
+                            .replace('\'', "\u{2019}")
+                            .replace('"', "\u{201C}");
+                        let input = if i == 0 {
+                            v_prev.clone()
+                        } else {
+                            format!("v_tw{t_i}_{}", i - 1)
+                        };
+                        let output = if i + 1 == n {
+                            v_next.clone()
+                        } else {
+                            format!("v_tw{t_i}_{i}")
+                        };
+                        let until = if i + 1 == n {
+                            end
+                        } else {
+                            start + p * (i + 1) as f64 / n as f64
+                        };
+                        let suffix = if i + 1 == n { fx_suffix.as_str() } else { "" };
+                        let offset = char_w * i as f64;
+                        fg.push_str(&format!(
+                            "[{input}]drawtext=text='{ch_esc}':fontcolor=white:fontsize={fs}:x='(w-{total_w:.3})/2+{offset:.3}':y='{y}'{style_opts}:enable='between(t,{start:.6},{until:.6})'{suffix}[{output}];",
+                        ));
+                    }
+                } else {
+                    fg.push_str(&format!(
+                    "[{v_prev}]drawtext=text='{escaped}':fontcolor=white:fontsize={fs}:x='{x_expr}':y='{y}'{style_opts}{effect_opts}:enable='between(t,{start:.6},{end:.6})'{fx_suffix}[v_txt{t_i}];",
+                    v_prev = v_prev,
+                    escaped = escaped,
+                    fs = fs,
+                    x_expr = x_expr,
+                    y = y,
+                    style_opts = style_opts,
+                    effect_opts = effect_opts,
+                    start = start,
+                    end = end,
+                    fx_suffix = fx_suffix,
+                    t_i = t_i,
+                ));
+                }
             }
             v_prev = v_next;
         }
@@ -6625,9 +6703,9 @@ mod text_motion_render_tests {
 
     #[test]
     fn no_effect_no_opts() {
-        assert!(build_text_effect_opts(None).is_empty());
+        assert!(build_text_effect_opts(None, 2.0).is_empty());
         let t = base();
-        assert!(build_text_effect_opts(t.effect.as_ref()).is_empty());
+        assert!(build_text_effect_opts(t.effect.as_ref(), t.duration_sec).is_empty());
     }
 
     fn text_only_plan(t: TextClip) -> RenderPlan {
@@ -6683,6 +6761,46 @@ mod text_motion_render_tests {
     }
 
     #[test]
+    fn fade_in_out_alpha_uses_clip_duration() {
+        let e = caprust_core::clip::TextEffect {
+            kind: caprust_core::clip::TextEffectKind::FadeInOut,
+            period: 0.5,
+            amount: 1.0,
+        };
+        let opts = build_text_effect_opts(Some(&e), 4.0);
+        assert!(opts.contains("alpha='min(1,max(0,t/0.500))"), "{opts}");
+        assert!(opts.contains("(4.000-t)/0.500"), "{opts}");
+    }
+
+    #[test]
+    fn bounce_motion_is_in_the_drawtext_y_expression() {
+        let mut t = base();
+        t.effect = Some(caprust_core::clip::TextEffect {
+            kind: caprust_core::clip::TextEffectKind::Bounce,
+            period: 0.6,
+            amount: 1.0,
+        });
+        let (fg, _, _) = text_only_plan(t).build_filtergraph().expect("filtergraph");
+        assert!(fg.contains("1-cos(2*PI*t/0.600)"), "{fg}");
+        assert!(fg.contains("if(lt(t,0.600),1,0)"), "{fg}");
+    }
+
+    #[test]
+    fn typewriter_emits_one_drawtext_per_character() {
+        let mut t = base();
+        t.effect = Some(caprust_core::clip::TextEffect {
+            kind: caprust_core::clip::TextEffectKind::Typewriter,
+            period: 1.0,
+            amount: 1.0,
+        });
+        let (fg, _, _) = text_only_plan(t).build_filtergraph().expect("filtergraph");
+        assert_eq!(fg.matches("drawtext=").count(), 5, "{fg}");
+        for ch in ["h", "e", "l", "o"] {
+            assert!(fg.contains(&format!("text='{ch}'")), "missing {ch}: {fg}");
+        }
+    }
+
+    #[test]
     fn motion_offsets_build_expected_exprs() {
         let mut t = base();
         t.motion = TextMotion {
@@ -6717,7 +6835,7 @@ mod text_motion_render_tests {
             period: 1.0,
             amount: 1.0,
         };
-        let opts = build_text_effect_opts(Some(&e));
+        let opts = build_text_effect_opts(Some(&e), 2.0);
         assert!(opts.contains(":alpha="), "alpha: {opts}");
         assert!(opts.contains("mod(t,1.000)"), "period: {opts}");
     }
@@ -6729,7 +6847,7 @@ mod text_motion_render_tests {
             period: 0.5,
             amount: 0.4,
         };
-        let opts = build_text_effect_opts(Some(&e));
+        let opts = build_text_effect_opts(Some(&e), 2.0);
         assert!(opts.contains(":alpha="), "alpha: {opts}");
         assert!(opts.contains("sin(2*PI*t/0.500)"), "sine: {opts}");
     }
@@ -6741,7 +6859,7 @@ mod text_motion_render_tests {
             period: 1.0,
             amount: 1.0,
         };
-        let opts = build_text_effect_opts(Some(&e));
+        let opts = build_text_effect_opts(Some(&e), 2.0);
         assert!(opts.contains(":fontcolor_expr=0x"), "fce: {opts}");
         assert!(opts.contains("%{eif"), "eif: {opts}");
     }
@@ -6753,7 +6871,7 @@ mod text_motion_render_tests {
             period: 0.0,
             amount: 1.0,
         };
-        let opts = build_text_effect_opts(Some(&e));
+        let opts = build_text_effect_opts(Some(&e), 2.0);
         assert!(opts.contains("/0.050"), "clamped period: {opts}");
     }
 }

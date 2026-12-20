@@ -14,6 +14,24 @@ use serde::{Deserialize, Serialize};
 /// newer export into an older binary.
 pub const SETTINGS_FILE_VERSION: u32 = 1;
 
+/// A user-saved combination of clip effects and transition length.
+///
+/// Filters are themselves effect instances (`Clip::effects`), so one
+/// list covers both tabs. Only reusable render settings are stored;
+/// media paths, timing and keyframes belong to the project, not here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedEffectPreset {
+    pub name: String,
+    #[serde(default)]
+    pub effects: Vec<crate::clip::EffectInstance>,
+    #[serde(default = "default_saved_transition_duration_ms")]
+    pub transition_duration_ms: u64,
+}
+
+fn default_saved_transition_duration_ms() -> u64 {
+    500
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     /// UI language: "en" or "hr".
@@ -71,6 +89,11 @@ pub struct AppSettings {
     /// enum reordering.
     #[serde(default)]
     pub docked_panels: Vec<String>,
+    /// Effect stacks the user saved in Clip properties. App-wide (not
+    /// per project), so the same look can be applied in any project.
+    /// Missing in older settings exports; `default` keeps them loading.
+    #[serde(default)]
+    pub effect_presets: Vec<SavedEffectPreset>,
     /// Serialized egui_dock layout tree (`DockState<crate::dock::Tab>`).
     /// Stored as JSON so the core crate does not depend on egui_dock.
     /// None or an unparseable value falls back to
@@ -388,6 +411,7 @@ impl Default for AppSettings {
             managed_ffmpeg_dir: None,
             ffmpeg_prompt_dismissed: false,
             docked_panels: Vec::new(),
+            effect_presets: Vec::new(),
             dock_layout: None,
             layout: LayoutMode::Default,
             layout_preset: None,
@@ -549,6 +573,43 @@ impl CubeLut {
 }
 
 impl AppSettings {
+    /// Save (or replace) a named effect stack. Names are trimmed and
+    /// matched case-insensitively so a second save updates the same
+    /// preset instead of creating a near-duplicate.
+    pub fn save_effect_preset(
+        &mut self,
+        name: &str,
+        effects: Vec<crate::clip::EffectInstance>,
+        transition_duration_ms: u64,
+    ) {
+        let name = name.trim();
+        if name.is_empty() {
+            return;
+        }
+        if let Some(p) = self
+            .effect_presets
+            .iter_mut()
+            .find(|p| p.name.eq_ignore_ascii_case(name))
+        {
+            p.effects = effects;
+            p.transition_duration_ms = transition_duration_ms;
+        } else {
+            self.effect_presets.push(SavedEffectPreset {
+                name: name.to_string(),
+                effects,
+                transition_duration_ms,
+            });
+        }
+    }
+
+    /// Delete a preset by name. Returns true when something was removed.
+    pub fn delete_effect_preset(&mut self, name: &str) -> bool {
+        let before = self.effect_presets.len();
+        self.effect_presets
+            .retain(|p| !p.name.eq_ignore_ascii_case(name.trim()));
+        self.effect_presets.len() != before
+    }
+
     /// Resolved models path (falls back to default if empty).
     pub fn effective_models_dir(&self) -> std::path::PathBuf {
         if self.models_dir.trim().is_empty() {
@@ -1265,5 +1326,41 @@ mod tests {
         local.replace_from_untrusted(loaded);
         assert_eq!(local.screenshots_dir.as_deref(), Some("D:/shots"));
         assert_eq!(local.recordings_dir.as_deref(), Some("D:/rec"));
+    }
+
+    #[test]
+    fn effect_preset_save_replaces_case_insensitively() {
+        let mut s = AppSettings::default();
+        let fx = vec![crate::clip::EffectInstance {
+            effect_id: "glow".into(),
+            amount: 1.5,
+            enabled: true,
+        }];
+        s.save_effect_preset("  Social Look ", fx.clone(), 700);
+        s.save_effect_preset("SOCIAL LOOK", fx.clone(), 900);
+        assert_eq!(s.effect_presets.len(), 1);
+        assert_eq!(s.effect_presets[0].name, "Social Look");
+        assert_eq!(s.effect_presets[0].transition_duration_ms, 900);
+        assert_eq!(s.effect_presets[0].effects[0].amount, 1.5);
+    }
+
+    #[test]
+    fn effect_preset_round_trips_through_json() {
+        let mut s = AppSettings::default();
+        s.save_effect_preset(
+            "Warm",
+            vec![crate::clip::EffectInstance {
+                effect_id: "warm".into(),
+                amount: 0.75,
+                enabled: false,
+            }],
+            1200,
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        let back: AppSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.effect_presets, s.effect_presets);
+        assert!(s.delete_effect_preset("warm"));
+        assert!(s.effect_presets.is_empty());
+        assert!(!s.delete_effect_preset("warm"));
     }
 }

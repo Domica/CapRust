@@ -13,7 +13,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.43-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.44-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -27,7 +27,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.43-win64-setup.exe`.
+1. Run `CapRust-0.9.44-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -417,6 +417,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.44** | 2026-12-20 | Saved effect stacks in Clip properties (name, save, apply, delete; effects with editable strength, filter effects and transition length in one undoable step) and three new title text animations: typewriter, fade in/out and bounce. All five UI languages updated. |
 | **0.9.43** | 2026-12-18 | Added full-canvas frames: transparent-centre PNGs at 9:16 / 16:9 / 1:1, a Frames asset tab, a dedicated `full_frame` placement that ignores sticker travel/rotation, and exact canvas scaling in preview + export. Added opt-in safe-zone guides in the preview (title/action lines, editor only). Also includes the ducking preview-cache and duck-control picker fixes, `serde_json` 1.0.157 / `ringbuf` 0.5.2 advisories cleared, no-argument MCP server fallback, PRIVACY.md and homepage metadata |
 | **0.9.42** | 2026-12-18 | Security/trust: `zip` 2.4.2 → 9.9.0 (`deflate-flate2-zlib-rs` backend) removes one critical, one high and three low advisories; `caprust-core` now uses the workspace pin so no old `zip` remains in `Cargo.lock`; all four MCP hints are literal in each of the 28 tool definitions so M8ven's static reader sees them, with `annotations_for` as drift guard; all tests and CI green |
 | **0.9.41** | 2026-12-12 | Update toast "Download" opens the variant-matched setup EXE (CUDA/DirectML installs no longer download the plain build from the release page) and shows the variant; releases now ship GPU plugin zips (`caprust-gpu-win64-{cuda,directml}-v0.9.41.zip`), fixing the Settings GPU download button on the standard build; stale plugin SHA-256 pins removed (skip-with-warning until CI pins fresh ones); cargo fmt CI fix |

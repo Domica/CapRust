@@ -371,6 +371,111 @@ impl Command for SetTransitionDurationCommand {
     }
 }
 
+/// Change the strength of one effect instance. Kept as its own
+/// command so dragging the slider produces one undo step per change,
+/// matching how the render hash treats `EffectInstance::amount`.
+pub struct SetEffectAmountCommand {
+    pub clip_id: Uuid,
+    pub effect_id: String,
+    pub amount: f32,
+    before: Option<Clip>,
+}
+
+impl SetEffectAmountCommand {
+    pub fn new(clip_id: Uuid, effect_id: impl Into<String>, amount: f32) -> Self {
+        Self {
+            clip_id,
+            effect_id: effect_id.into(),
+            amount: amount.clamp(0.0, 4.0),
+            before: None,
+        }
+    }
+}
+
+impl Command for SetEffectAmountCommand {
+    fn execute(&mut self, state: &mut ProjectState) -> Result<()> {
+        let Some(clip) = state.clips.iter_mut().find(|c| c.id == self.clip_id) else {
+            return Ok(());
+        };
+        self.before = Some(clip.clone());
+        if let Some(fx) = clip
+            .effects
+            .iter_mut()
+            .find(|e| e.effect_id == self.effect_id)
+        {
+            fx.amount = self.amount;
+        }
+        Ok(())
+    }
+
+    fn undo(&mut self, state: &mut ProjectState) -> Result<()> {
+        if let Some(orig) = self.before.take() {
+            if let Some(clip) = state.clips.iter_mut().find(|c| c.id == self.clip_id) {
+                *clip = orig;
+            }
+        }
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        format!(
+            "Set effect '{}' amount = {:.2}",
+            self.effect_id, self.amount
+        )
+    }
+}
+
+/// Apply a user-saved effect stack in one undoable step.
+///
+/// The transition length uses `SetTransitionDurationCommand` so a
+/// live xfade keeps its exact overlap. Undo restores the whole clip
+/// list: that command may move following clips on the same track, and
+/// restoring only the target would leave a gap.
+pub struct ApplyEffectPresetCommand {
+    pub clip_id: Uuid,
+    pub preset: crate::settings::SavedEffectPreset,
+    before: Option<Vec<Clip>>,
+}
+
+impl ApplyEffectPresetCommand {
+    pub fn new(clip_id: Uuid, preset: crate::settings::SavedEffectPreset) -> Self {
+        Self {
+            clip_id,
+            preset,
+            before: None,
+        }
+    }
+}
+
+impl Command for ApplyEffectPresetCommand {
+    fn execute(&mut self, state: &mut ProjectState) -> Result<()> {
+        if !state.clips.iter().any(|c| c.id == self.clip_id) {
+            return Ok(());
+        }
+        self.before = Some(state.clips.clone());
+
+        if let Some(clip) = state.clips.iter_mut().find(|c| c.id == self.clip_id) {
+            clip.effects = self.preset.effects.clone();
+        }
+
+        let mut duration =
+            SetTransitionDurationCommand::new(self.clip_id, self.preset.transition_duration_ms);
+        duration.execute(state)?;
+        Ok(())
+    }
+
+    fn undo(&mut self, state: &mut ProjectState) -> Result<()> {
+        if let Some(orig) = self.before.take() {
+            state.clips = orig;
+        }
+        Ok(())
+    }
+
+    fn description(&self) -> String {
+        format!("Apply effect preset '{}'", self.preset.name)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,6 +494,42 @@ mod tests {
         AddEffectCommand::new(id, "glitch").execute(&mut s).unwrap();
         AddEffectCommand::new(id, "glitch").execute(&mut s).unwrap();
         assert_eq!(s.clips[0].effects.len(), 1);
+    }
+
+    #[test]
+    fn effect_amount_undo_restores_value() {
+        let (mut s, id) = project_with_clip();
+        AddEffectCommand::new(id, "glow").execute(&mut s).unwrap();
+        let mut cmd = SetEffectAmountCommand::new(id, "glow", 1.75);
+        cmd.execute(&mut s).unwrap();
+        assert_eq!(s.clips[0].effects[0].amount, 1.75);
+        cmd.undo(&mut s).unwrap();
+        assert_eq!(s.clips[0].effects[0].amount, 1.0);
+    }
+
+    #[test]
+    fn apply_effect_preset_replaces_stack_and_undoes() {
+        use crate::clip::EffectInstance;
+        let (mut s, id) = project_with_clip();
+        AddEffectCommand::new(id, "blur").execute(&mut s).unwrap();
+        let preset = crate::settings::SavedEffectPreset {
+            name: "Social".into(),
+            effects: vec![EffectInstance {
+                effect_id: "glow".into(),
+                amount: 2.0,
+                enabled: true,
+            }],
+            transition_duration_ms: 1200,
+        };
+        let mut cmd = ApplyEffectPresetCommand::new(id, preset);
+        cmd.execute(&mut s).unwrap();
+        assert_eq!(s.clips[0].effects.len(), 1);
+        assert_eq!(s.clips[0].effects[0].effect_id, "glow");
+        assert_eq!(s.clips[0].effects[0].amount, 2.0);
+        assert_eq!(s.clips[0].transition_duration_ms, 1200);
+        cmd.undo(&mut s).unwrap();
+        assert_eq!(s.clips[0].effects[0].effect_id, "blur");
+        assert_eq!(s.clips[0].transition_duration_ms, 500);
     }
 
     #[test]

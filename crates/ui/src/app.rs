@@ -11901,6 +11901,49 @@ impl CapRustApp {
                             );
                             let _ = self.undo_stack.execute(Box::new(c), &mut self.project);
                         }
+                        PendingEdit::SetEffectAmount(effect_id, amount) => {
+                            let c = caprust_core::commands::set_effect::SetEffectAmountCommand::new(
+                                id, effect_id, amount,
+                            );
+                            let _ = self.undo_stack.execute(Box::new(c), &mut self.project);
+                        }
+                        PendingEdit::SaveEffectPreset(name) => {
+                            if let Some(clip) = self.project.clips().iter().find(|c| c.id == id) {
+                                self.settings.save_effect_preset(
+                                    &name,
+                                    clip.effects.clone(),
+                                    clip.transition_duration_ms,
+                                );
+                                self.properties.effect_preset_name.clear();
+                                self.toast(tr("toast-preset-saved"));
+                            }
+                        }
+                        PendingEdit::ApplyEffectPreset(name) => {
+                            let preset = self
+                                .settings
+                                .effect_presets
+                                .iter()
+                                .find(|p| p.name.eq_ignore_ascii_case(&name))
+                                .cloned();
+                            if let Some(preset) = preset {
+                                let c =
+                                    caprust_core::commands::set_effect::ApplyEffectPresetCommand::new(
+                                        id, preset,
+                                    );
+                                if self
+                                    .undo_stack
+                                    .execute(Box::new(c), &mut self.project)
+                                    .is_ok()
+                                {
+                                    self.toast(tr("toast-preset-applied"));
+                                }
+                            }
+                        }
+                        PendingEdit::DeleteEffectPreset(name) => {
+                            if self.settings.delete_effect_preset(&name) {
+                                self.toast(tr("toast-preset-deleted"));
+                            }
+                        }
                         PendingEdit::ClearTransitionIn => {
                             let c = caprust_core::commands::set_effect::SetTransitionCommand::new(
                                 id, true, None,

@@ -4,6 +4,14 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.44 (2026-12-20)
+
+- Custom effect presets (save/apply/delete effect stacks with strengths and
+  transition length) — DONE.
+- Title text animations: typewriter, fade in/out, bounce — DONE.
+
+---
+
 ## Proposed features (agenda 2026-12-18)
 
 Items 1 and 2 shipped in 0.9.43. Items 3 and 4 are still not started —

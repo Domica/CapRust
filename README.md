@@ -9,7 +9,7 @@
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.43-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.44-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -31,7 +31,7 @@
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.43-win64-setup.exe`.
+1. Run `CapRust-0.9.44-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -54,7 +54,7 @@ A modern video editor focused on **short-form social content** (9:16, Reels, Sho
 - 🗨️ **Auto-captions.** Local Whisper (tiny→medium), styled + progressive-reveal captions, SRT export.
 - 🎙️ **Text-to-speech.** Free local Piper voices, straight onto the timeline.
 - 🪄 **Background removal.** One click per clip, cached masks, preview = export.
-- 🎬 **59 transitions, 40 effects, blend modes, film LUTs.** Live preview, same graph renders export.
+- 🎬 **59 transitions, 45 effects, blend modes, film LUTs.** Live preview, same graph renders export.
 - ⚡ **Cut fast.** Split, trim, ripple, freeze frame, 0.1x–10x speed ramps, magnetic timeline, auto-cut to beats.
 - 🎛️ **Multi-track audio.** Volume keyframes, auto-ducking, beat detection, one-switch cleanup (denoise/boost/normalize) + voice FX.
 - 🎨 **Fully customizable UI.** Window colors, accents, UI + font size, fonts, layouts, clip borders, waveform and overlap colors, plus dark/light/custom themes.
@@ -113,7 +113,7 @@ A modern video editor focused on **short-form social content** (9:16, Reels, Sho
 - **Magnetic multi-track timeline:** V1/V2, audio, text, overlay, captions; snap, ripple, trim, split, auto-cut to beats
 - **Stickers and keyframed movement:** 108 bundled PNGs placed and turned on the frame, and a
   Trajectory tab that moves text or a sticker over time
-- **59 transitions, 40 effects, 23 filters, 15 text styles**, plus blend modes and per-clip color LUTs (`.cube` upload)
+- **59 transitions, 45 effects, 23 filters, 15 text styles**, plus blend modes and per-clip color LUTs (`.cube` upload)
 - **Local AI:** Whisper captions + SRT, Piper narration, auto-reframe, background removal
 - **Pro audio:** volume automation, auto-ducking, beat detection, fade handles, CLAP plugins
 - **Chroma key, multicam with audio sync, screen recording**, hardware encode (NVENC/AMF)
@@ -167,6 +167,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.44** | 2026-12-20 | Saved effect stacks in Clip properties (name, save, apply, delete; effects with editable strength, filter effects and transition length in one undoable step) and three new title text animations: typewriter, fade in/out and bounce. All five UI languages updated. |
 | **0.9.43** | 2026-12-18 | Full-canvas decorative frames (transparent-centre PNGs at 9:16 / 16:9 / 1:1) as a new Frames asset tab with their own core placement, preview and export path; optional safe-zone guides in the preview (title/action lines, not exported). Also ships the ducking preview-cache and picker fixes, dependency/RustSec patches (`serde_json` 1.0.157, `ringbuf` 0.5.2), a no-argument MCP server fallback, and a privacy policy + homepage metadata for directory listings |
 | **0.9.42** | 2026-12-18 | Security/trust: `zip` upgraded 2.4.2 → 9.9.0 (critical + high + 3 low CVEs removed, only 9.9.0 in the lockfile); all four MCP tool hints now declared literally in each of the 28 tool definitions so static checkers (M8ven) see them; drift guard assertions. All test suites and CI green |
 | **0.9.41** | 2026-12-12 | Update toast "Download" button now opens the variant-matched setup EXE (cuda/directml installs no longer get the plain one from the release page); toast shows the variant; releases now ship the GPU plugin zips (`caprust-gpu-win64-{cuda,directml}-v0.9.41.zip`) so the Settings GPU download button works on the standard build; cargo fmt CI fix |

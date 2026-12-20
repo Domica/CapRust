@@ -295,6 +295,10 @@ props-text-effect-none = None
 props-text-effect-blink = Blink
 props-text-effect-pulse = Pulse
 props-text-effect-color-cycle = Color Cycle
+props-text-effect-typewriter = Typewriter
+props-text-effect-fade-in-out = Fade In / Out
+props-text-effect-bounce = Bounce
+props-text-effect-title-only = Title clip only
 props-text-effect-period = Period (s)
 props-text-effect-amount = Amount
 props-tab-video = Video
@@ -424,6 +428,14 @@ props-sound-chipmunk = Chipmunk
 props-sound-wip = (Wired in audio-engine PR.)
 props-effects-empty = No effect selected.
 props-effects-hint = Pick a filter, transition, or audio effect from the left panel to attach it to this clip.
+props-fx-amount = Effect strength
+props-preset-title = Saved effect stacks
+props-preset-save = Save
+props-preset-empty = No saved stacks yet. Name the current stack and press Save.
+props-preset-apply = Apply
+toast-preset-saved = Effect stack saved
+toast-preset-applied = Effect stack applied
+toast-preset-deleted = Effect stack deleted
 
 # Export window
 exp-title =  Export video

@@ -732,6 +732,15 @@ pub enum TextEffectKind {
     Pulse,
     /// Hue cycles through the RGB wheel, `period` seconds per turn.
     ColorCycle,
+    /// Reveal the text left to right over `period` seconds. Title clips
+    /// only: captions render through libass and already have karaoke.
+    Typewriter,
+    /// Fade in and out once over the clip. `period` is the length of
+    /// each ramp, not the whole clip.
+    FadeInOut,
+    /// One vertical bounce during the first `period` seconds.
+    /// `amount` scales the height; no motion after the landing.
+    Bounce,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -1811,6 +1820,18 @@ mod text_motion_tests {
         assert_eq!(
             serde_json::to_string(&TextEffectKind::ColorCycle).expect("test unwrap"),
             "\"color_cycle\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TextEffectKind::Typewriter).expect("test unwrap"),
+            "\"typewriter\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TextEffectKind::FadeInOut).expect("test unwrap"),
+            "\"fade_in_out\""
+        );
+        assert_eq!(
+            serde_json::to_string(&TextEffectKind::Bounce).expect("test unwrap"),
+            "\"bounce\""
         );
     }
 

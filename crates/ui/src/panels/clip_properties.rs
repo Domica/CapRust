@@ -41,6 +41,9 @@ pub struct PropertiesState {
     pub tab_normalised_for: Option<uuid::Uuid>,
     /// Pending edits to be committed via SetClipCommand.
     pub pending: Vec<PendingEdit>,
+    /// Name typed into the "save effect stack" field. Kept in state so
+    /// the text survives repaints while pending edits are drained.
+    pub effect_preset_name: String,
     /// Live text buffers for the caption-segment editors, keyed by
     /// (clip_id, segment_idx). Populated on first render, edited in
     /// place, and dropped when the edit commits (blur / Enter).
@@ -93,6 +96,10 @@ pub struct PropertiesState {
 pub enum PendingEdit {
     RemoveEffect(String),
     AddEffect(String),
+    SetEffectAmount(String, f32),
+    SaveEffectPreset(String),
+    ApplyEffectPreset(String),
+    DeleteEffectPreset(String),
     ClearTransitionIn,
     ClearTransitionOut,
     Speed(f32),
@@ -485,6 +492,9 @@ pub fn show(
                 TextEffectKind::Blink => tr("props-text-effect-blink"),
                 TextEffectKind::Pulse => tr("props-text-effect-pulse"),
                 TextEffectKind::ColorCycle => tr("props-text-effect-color-cycle"),
+                TextEffectKind::Typewriter => tr("props-text-effect-typewriter"),
+                TextEffectKind::FadeInOut => tr("props-text-effect-fade-in-out"),
+                TextEffectKind::Bounce => tr("props-text-effect-bounce"),
             },
         };
         let mut pending_effect: Option<Option<TextEffect>> = None;
@@ -503,6 +513,9 @@ pub fn show(
                         (TextEffectKind::Blink, "props-text-effect-blink"),
                         (TextEffectKind::Pulse, "props-text-effect-pulse"),
                         (TextEffectKind::ColorCycle, "props-text-effect-color-cycle"),
+                        (TextEffectKind::Typewriter, "props-text-effect-typewriter"),
+                        (TextEffectKind::FadeInOut, "props-text-effect-fade-in-out"),
+                        (TextEffectKind::Bounce, "props-text-effect-bounce"),
                     ] {
                         let selected = cur_effect.map(|e| e.kind) == Some(k);
                         if chip::chip(ui, tr(key), selected).clicked() && !selected {
@@ -891,6 +904,11 @@ pub fn show(
                 Some(TextEffectKind::Blink) => tr("props-text-effect-blink").to_string(),
                 Some(TextEffectKind::Pulse) => tr("props-text-effect-pulse").to_string(),
                 Some(TextEffectKind::ColorCycle) => tr("props-text-effect-color-cycle").to_string(),
+                // Captions burn in through libass and already have
+                // karaoke; these three are title-only effects.
+                Some(
+                    TextEffectKind::Typewriter | TextEffectKind::FadeInOut | TextEffectKind::Bounce,
+                ) => tr("props-text-effect-title-only").to_string(),
             };
             let mut new_effect: Option<TextEffect> = *effect;
             ui.horizontal(|ui| {
@@ -2945,9 +2963,22 @@ fn show_effects(
         );
     } else {
         let mut to_remove: Option<String> = None;
+        let mut amount_edits: Vec<(String, f32)> = Vec::new();
         for fx in &clip.effects {
             ui.horizontal(|ui| {
                 ui.label(format!("{} {}", ph::SPARKLE, fx.effect_id));
+                let mut amount = fx.amount;
+                if ui
+                    .add(
+                        egui::Slider::new(&mut amount, 0.0..=4.0)
+                            .fixed_decimals(2)
+                            .show_value(true),
+                    )
+                    .on_hover_text(tr("props-fx-amount"))
+                    .changed()
+                {
+                    amount_edits.push((fx.effect_id.clone(), amount));
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button(ph::X).clicked() {
                         to_remove = Some(fx.effect_id.clone());
@@ -2958,6 +2989,9 @@ fn show_effects(
         if let Some(id) = to_remove {
             state.pending.push(PendingEdit::RemoveEffect(id));
         }
+        for (id, amount) in amount_edits {
+            state.pending.push(PendingEdit::SetEffectAmount(id, amount));
+        }
     }
 
     ui.add_space(space::M);
@@ -2966,6 +3000,46 @@ fn show_effects(
             .small()
             .color(egui::Color32::from_gray(160)),
     );
+
+    // --- Saved effect stacks ---
+    ui.add_space(space::M);
+    ui.separator();
+    ui.label(egui::RichText::new(tr("props-preset-title")).strong());
+    ui.add_space(space::XS);
+    ui.horizontal(|ui| {
+        ui.text_edit_singleline(&mut state.effect_preset_name);
+        if ui.button(tr("props-preset-save")).clicked() {
+            let name = state.effect_preset_name.clone();
+            if !name.trim().is_empty() {
+                state.pending.push(PendingEdit::SaveEffectPreset(name));
+            }
+        }
+    });
+    if settings.effect_presets.is_empty() {
+        ui.label(
+            egui::RichText::new(tr("props-preset-empty"))
+                .small()
+                .color(egui::Color32::from_gray(160)),
+        );
+    } else {
+        for p in &settings.effect_presets {
+            ui.horizontal(|ui| {
+                ui.label(&p.name);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.small_button(ph::TRASH).clicked() {
+                        state
+                            .pending
+                            .push(PendingEdit::DeleteEffectPreset(p.name.clone()));
+                    }
+                    if ui.button(tr("props-preset-apply")).clicked() {
+                        state
+                            .pending
+                            .push(PendingEdit::ApplyEffectPreset(p.name.clone()));
+                    }
+                });
+            });
+        }
+    }
 
     // --- AI Enhance (Real-ESRGAN) ---
     // Ensure models are scanned first

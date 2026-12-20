@@ -295,6 +295,10 @@ props-text-effect-none = Keiner
 props-text-effect-blink = Blinken
 props-text-effect-pulse = Pulsieren
 props-text-effect-color-cycle = Farbwechsel
+props-text-effect-typewriter = Schreibmaschine
+props-text-effect-fade-in-out = Ein-/Ausblenden
+props-text-effect-bounce = Sprung
+props-text-effect-title-only = Nur für Titelclips
 props-text-effect-period = Periode (s)
 props-text-effect-amount = Stärke
 props-tab-video = Video
@@ -424,6 +428,14 @@ props-sound-chipmunk = Micky-Maus-Stimme
 props-sound-wip = (Wird im Audio-Engine-PR verdrahtet.)
 props-effects-empty = Kein Effekt ausgewählt.
 props-effects-hint = Filter, Übergang oder Audioeffekt im linken Bereich wählen, um ihn an diesen Clip anzuhängen.
+props-fx-amount = Effektstärke
+props-preset-title = Gespeicherte Effektstapel
+props-preset-save = Speichern
+props-preset-empty = Noch keine gespeicherten Stapel. Aktuellen Stapel benennen und auf Speichern klicken.
+props-preset-apply = Anwenden
+toast-preset-saved = Effektstapel gespeichert
+toast-preset-applied = Effektstapel angewendet
+toast-preset-deleted = Effektstapel gelöscht
 
 # Export window
 exp-title =  Video exportieren
