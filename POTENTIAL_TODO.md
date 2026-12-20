@@ -4,6 +4,18 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.47 (2026-12-20)
+
+- Import an already recorded video as one overlay clip with adjustable
+  size and nine anchors — DONE.
+- Live camera / stream capture to `<recordings_dir>/camera` with the
+  shipped ffmpeg, inserted at the take's start — DONE.
+- `camera_recordings_dir` and `camera_device` settings — DONE.
+- Chroma key/green screen is inherited from the existing Video clip path;
+  OBS-style scenes/sources/hotkeys/virtual camera output stay parked below.
+
+---
+
 ## Implemented in 0.9.46 (2026-12-20)
 
 - Ad hoc import of the user's own voice audio as one clip at the playhead — DONE.
@@ -120,8 +132,8 @@ SeparateAudioCommand (`audio_detached = true`) instead.
 Goal: use the phone as a webcam-style picture-in-picture / reaction bubble
 over the main video, Twitch- or TikTok-style. Size must be adjustable, and
 placement must offer left / right / top / bottom plus the four diagonal
-corners. STATUS 2026-12-20: phases A/B implemented in the working tree
-(unreleased); phase C (OBS-style scenes/sources) parked.
+corners. STATUS 2026-12-20: phases A/B implemented in 0.9.47; phase C
+(OBS-style scenes/sources) parked.
 
 Current state (checked in code, not guessed):
 - There is no video capture device input. The Android editor shows a JPEG

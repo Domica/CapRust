@@ -15,8 +15,8 @@ android {
         // socket to the daemon it starts.
         minSdk = 21
         targetSdk = 34
-        versionCode = 40
-        versionName = "0.9.46"
+        versionCode = 41
+        versionName = "0.9.47"
     }
 
     buildTypes {

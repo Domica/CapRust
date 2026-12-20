@@ -2,7 +2,7 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
-## [Unreleased]
+## [0.9.47] - 2026-12-20
 
 ### Added
 - **Camera overlay from a recorded video.** The camera icon in the timeline toolbar opens a modal with "Use recorded video". The file goes into the media bin, is probed for duration/aspect, and is inserted as one `Clip::new_video` on the ordinary video lane with `OverlayPlacement::default_camera` — a 28 %-tall bubble flush in the bottom-right corner. `AddClipCommand` keeps the underlying edit from rippling.
@@ -12,6 +12,7 @@ All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
 ### Notes
 - Green-screen/chroma key already works on every Video/Image clip (`ChromaKeySpec`, ffmpeg `chromakey`), so camera overlays inherit it. OBS-style named scenes/lists/hotkeys/virtual camera output remain parked in `POTENTIAL_TODO.md` as phase C.
+- Version bumped to 0.9.47 across the Rust workspace, both Android modules (`versionCode` 41), README, full_readme, docs landing page and CHANGELOG.
 
 ## [0.9.46] - 2026-12-20
 

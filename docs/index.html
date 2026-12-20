@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CapRust v0.9.46 — own-voice narration and live recording</title>
+  <title>CapRust v0.9.47 — camera overlay and live device capture</title>
   <meta name="description" content="A native Windows video editor for short-form creators. Built in Rust. AI captions, auto-reframe, background removal. Free and open source.">
   <link rel="icon" href="logo.png" type="image/png">
   <link rel="stylesheet" href="style.css">
@@ -28,7 +28,7 @@
 
 <header class="hero">
   <div class="container">
-    <div class="badge">v0.9.46 — own-voice import and live narration
+    <div class="badge">v0.9.47 — camera overlay and live capture
     <h1>Video editing.<br>Without the drag.</h1>
     <p class="tagline">
       A native Windows video editor for short-form creators.
@@ -265,9 +265,9 @@
 <section id="download" class="download">
   <div class="container">
     <h2>Download CapRust</h2>
-    <p>v0.9.46 adds own-voice narration: import a local audio file as a clip at the playhead, or record your microphone live while the preview plays. Takes are saved as WAV under a configurable voice folder and inserted as one audio clip. v0.9.45 added easing for every transition (the shipped ffmpeg has no fade curve option, so CapRust warps timestamps inside the transition window), Voice/Podcast/Music EQ presets and five more sticker animations: fade in, fade out, swing, float and pulse. v0.9.44 added saved effect stacks (effects, strengths, filter effects and transition length in one click) and typewriter, fade in/out and bounce animations for title clips. v0.9.43 added full-canvas decorative frames (9:16, 16:9 and 1:1, with a Frames tab and exact-canvas preview/export) and opt-in safe-zone guides in the preview, plus the ducking fixes. v0.9.42 addressed the two concrete findings behind the M8ven Trust Index grade drop: the runtime <code>zip</code> dependency moves from 2.4.2 to 9.9.0 (one critical, one high and three low advisories removed; <code>caprust-core</code> now uses the same workspace pin, so no old version remains in the lockfile), and all four tool hints are now declared literally in each of the 28 MCP tool definitions so a static source reader can see them — with assertions guarding against drift. v0.9.41 fixed the update toast (the "Download" button opens the setup EXE matching your installed variant) and started shipping the GPU plugin zips; v0.9.40 shipped Android as two APKs — <code>caprust-&lt;v&gt;.apk</code>, a standalone editor with its own Rust engine, and <code>caprust-remote-&lt;v&gt;.apk</code>, the MCP remote companion — and fixed the editor end-to-end (loopback engine connect, real "New project" via a new <code>new_project</code> MCP tool, mobile timeline with tap-to-select, transport controls and a per-clip sheet).</p>
+    <p>v0.9.47 adds camera overlay: import a recorded video as a picture-in-picture bubble, or record a live camera / RTSP stream into <code>&lt;recordings_dir&gt;/camera</code>. Size and nine anchors (centre, four edges, four corners) are adjustable, and chroma key/green screen works because the overlay is a normal Video clip. v0.9.46 adds own-voice narration: import a local audio file as a clip at the playhead, or record your microphone live while the preview plays. Takes are saved as WAV under a configurable voice folder and inserted as one audio clip. v0.9.45 added easing for every transition (the shipped ffmpeg has no fade curve option, so CapRust warps timestamps inside the transition window), Voice/Podcast/Music EQ presets and five more sticker animations: fade in, fade out, swing, float and pulse. v0.9.44 added saved effect stacks (effects, strengths, filter effects and transition length in one click) and typewriter, fade in/out and bounce animations for title clips. v0.9.43 added full-canvas decorative frames (9:16, 16:9 and 1:1, with a Frames tab and exact-canvas preview/export) and opt-in safe-zone guides in the preview, plus the ducking fixes. v0.9.42 addressed the two concrete findings behind the M8ven Trust Index grade drop: the runtime <code>zip</code> dependency moves from 2.4.2 to 9.9.0 (one critical, one high and three low advisories removed; <code>caprust-core</code> now uses the same workspace pin, so no old version remains in the lockfile), and all four tool hints are now declared literally in each of the 28 MCP tool definitions so a static source reader can see them — with assertions guarding against drift. v0.9.41 fixed the update toast (the "Download" button opens the setup EXE matching your installed variant) and started shipping the GPU plugin zips; v0.9.40 shipped Android as two APKs — <code>caprust-&lt;v&gt;.apk</code>, a standalone editor with its own Rust engine, and <code>caprust-remote-&lt;v&gt;.apk</code>, the MCP remote companion — and fixed the editor end-to-end (loopback engine connect, real "New project" via a new <code>new_project</code> MCP tool, mobile timeline with tap-to-select, transport controls and a per-clip sheet).</p>
     <a href="https://github.com/Domica/CapRust/releases/latest" class="btn btn-primary btn-lg">
-      ↓&nbsp; Download v0.9.46 for Windows
+      ↓&nbsp; Download v0.9.47 for Windows
     </a>
     <p class="verify">
       SHA-256 for each release is on the
