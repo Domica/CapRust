@@ -60,6 +60,10 @@ impl DaemonConfig {
 pub struct PhoneSession {
     /// The playhead the preview renders at.
     pub playhead_ms: u64,
+    /// Whether the preview transport is playing.
+    pub playing: bool,
+    /// Wall-clock anchor for advancing [playhead_ms] while playing.
+    pub last_tick: Option<std::time::Instant>,
     /// The export that was asked for, and where it goes.
     pub pending_export: Option<PathBuf>,
     /// The export that is running.
@@ -82,12 +86,28 @@ impl PhoneSession {
     pub fn new() -> Self {
         Self {
             playhead_ms: 0,
+            playing: false,
+            last_tick: None,
             pending_export: None,
             export_rx: None,
             export_progress: None,
             last_frame: None,
             last_frame_w: 320,
         }
+    }
+
+    /// Move the playhead forward by elapsed wall time while playing.
+    /// Called on each transport change and before each preview frame.
+    pub fn advance(&mut self) {
+        if !self.playing {
+            return;
+        }
+        let now = std::time::Instant::now();
+        if let Some(prev) = self.last_tick {
+            let dt = now.duration_since(prev).as_millis() as u64;
+            self.playhead_ms = self.playhead_ms.saturating_add(dt);
+        }
+        self.last_tick = Some(now);
     }
 }
 
@@ -108,8 +128,43 @@ impl SessionControl for PhoneSession {
         }
     }
 
+    /// The phone has no background playback thread: the app polls
+    /// `preview_frame` on a ticker, and each poll advances the playhead
+    /// by the wall-clock time since the last one. That keeps play/pause
+    /// and seek honest without a second thread in the daemon.
+    fn preview_transport(&mut self, action: &str, at_ms: Option<u64>) -> Result<bool, String> {
+        let now = std::time::Instant::now();
+        match action {
+            "play" => {
+                self.playing = true;
+                self.last_tick = Some(now);
+            }
+            "pause" => {
+                self.advance();
+                self.playing = false;
+                self.last_tick = None;
+            }
+            "toggle" => {
+                if self.playing {
+                    self.advance();
+                    self.playing = false;
+                    self.last_tick = None;
+                } else {
+                    self.playing = true;
+                    self.last_tick = Some(now);
+                }
+            }
+            "seek" | "seek_back" | "seek_fwd" => {
+                self.playhead_ms = at_ms.unwrap_or(0);
+                self.last_tick = if self.playing { Some(now) } else { None };
+            }
+            other => return Err(format!("unknown transport action: {other}")),
+        }
+        Ok(true)
+    }
+
     fn preview_status(&self) -> Option<(bool, u64)> {
-        Some((false, self.playhead_ms))
+        Some((self.playing, self.playhead_ms))
     }
 
     fn export_progress(&self) -> Option<f32> {
@@ -367,7 +422,24 @@ impl Daemon {
     /// Render the preview frame at the playhead.
     fn render_preview(&mut self, width: u32) -> Result<Option<Vec<u8>>> {
         let (w, h) = self.project.project_dimensions();
+        self.session.advance();
         let at = self.session.playhead_ms;
+        // Clamp the playhead to the project so a seek past the end does
+        // not render a black frame forever.
+        let total_ms = self
+            .project
+            .clips()
+            .iter()
+            .map(|c| c.start_time_ms.saturating_add(c.duration_ms))
+            .max()
+            .unwrap_or(0);
+        let at = if total_ms > 0 && at >= total_ms {
+            self.session.playhead_ms = 0;
+            self.session.last_tick = Some(std::time::Instant::now());
+            0
+        } else {
+            at
+        };
         let frame = crate::render_preview_frame(&self.project, &self.paths, w, h, at)?;
         let bytes = std::fs::read(&frame)?;
         self.session.last_frame = Some(bytes.clone());

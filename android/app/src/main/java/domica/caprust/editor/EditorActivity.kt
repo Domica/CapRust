@@ -564,15 +564,21 @@ class EditorActivity : Activity() {
         root.addView(status)
 
         preview = ImageView(this).apply {
-            adjustViewBounds = true
+            // FIT_CENTER letterboxes the frame inside its box. With
+            // adjustViewBounds the ImageView instead grew to the video's
+            // full 9:16 aspect ratio and pushed the timeline off-screen.
+            scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF1A1A20.toInt())
             contentDescription = getString(R.string.editor_preview)
         }
+        // 0dp + weight lets LinearLayout share the leftover height.
+        // MATCH_PARENT + weight measured the preview at full screen and
+        // squeezed the timeline below it to zero height.
         root.addView(
             preview,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
+                0,
                 1f,
             ),
         )
@@ -678,12 +684,14 @@ class EditorActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(160),
             ),
         )
+        // A fixed, guaranteed slice of the screen so the timeline is
+        // always visible next to the preview; the inner ScrollView
+        // handles projects with many tracks.
         root.addView(
             scroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                1f,
+                dp(170),
             ),
         )
 
@@ -1257,24 +1265,39 @@ class EditorActivity : Activity() {
     }
 
     /** Render one frame and show it. */
+    private var previewError = false
+
     private fun renderPreview() {
-        status?.text = getString(R.string.editor_rendering)
+        // The ticker calls this every 400 ms. Writing "Rendering a frame…"
+        // on each poll made the status line flip constantly between that
+        // and "Ready"; only touch status when there is an error or a
+        // recovery from one.
         client.call("preview_frame", JSONObject().put("width", 540)) { ok, text ->
             runOnUiThread {
-                if (!ok || text.isNullOrEmpty()) {
+                if (!ok) {
+                    previewError = true
                     status?.text = getString(R.string.editor_call_failed, text)
+                    return@runOnUiThread
+                }
+                if (text.isNullOrEmpty()) {
+                    // Nothing decoded yet is normal before the first clip.
                     return@runOnUiThread
                 }
                 try {
                     val bytes = Base64.decode(text, Base64.DEFAULT)
                     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     if (bitmap == null) {
+                        previewError = true
                         status?.text = getString(R.string.editor_no_frame)
                         return@runOnUiThread
                     }
                     preview.setImageBitmap(bitmap)
-                    status?.text = getString(R.string.editor_ready)
+                    if (previewError) {
+                        previewError = false
+                        status?.text = getString(R.string.editor_ready)
+                    }
                 } catch (e: Exception) {
+                    previewError = true
                     status?.text = getString(R.string.editor_call_failed, e.message ?: "")
                 }
             }

@@ -246,6 +246,68 @@ fn the_daemon_answers_the_calls_the_companion_makes() {
 }
 
 #[test]
+fn the_daemon_drives_the_preview_transport() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("transport");
+    let clip = sample_video(&dir);
+    let (port, token) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+
+    let mut c = Client::connect(port, &token);
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media
+        .get("media_id")
+        .and_then(|i| i.as_str())
+        .unwrap()
+        .to_string();
+    c.result_json(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 0, "start_ms": 0}),
+    );
+
+    // Play/pause must be handled by the phone's own session, not fall
+    // through to the trait default "this host has no preview transport".
+    let status = c.result_json("preview_status", json!({}));
+    assert_eq!(status.get("playing").and_then(|v| v.as_bool()), Some(false));
+
+    let played = c.result_json("preview_transport", json!({"action": "play"}));
+    assert_eq!(played.get("handled").and_then(|v| v.as_bool()), Some(true));
+    let status = c.result_json("preview_status", json!({}));
+    assert_eq!(status.get("playing").and_then(|v| v.as_bool()), Some(true));
+
+    // A frame advances the playhead while playing.
+    let frame = c.result("preview_frame", json!({"width": 320}));
+    assert!(
+        frame.get("error").is_none(),
+        "preview_frame did not fail: {frame:?}"
+    );
+    std::thread::sleep(std::time::Duration::from_millis(120));
+    let frame = c.result("preview_frame", json!({"width": 320}));
+    assert!(
+        frame.get("error").is_none(),
+        "preview_frame did not fail: {frame:?}"
+    );
+    let status = c.result_json("preview_status", json!({}));
+    assert!(
+        status.get("at_ms").and_then(|v| v.as_u64()).unwrap_or(0) > 0,
+        "the playhead moved while playing: {status:?}"
+    );
+
+    let paused = c.result_json("preview_transport", json!({"action": "pause"}));
+    assert_eq!(paused.get("handled").and_then(|v| v.as_bool()), Some(true));
+    let status = c.result_json("preview_status", json!({}));
+    assert_eq!(status.get("playing").and_then(|v| v.as_bool()), Some(false));
+
+    let sought = c.result_json("preview_transport", json!({"action": "seek", "at_ms": 0}));
+    assert_eq!(sought.get("handled").and_then(|v| v.as_bool()), Some(true));
+    let status = c.result_json("preview_status", json!({}));
+    assert_eq!(status.get("at_ms").and_then(|v| v.as_u64()), Some(0));
+}
+
+#[test]
 fn the_daemon_starts_an_export_and_reports_the_progress() {
     if !have_ffmpeg() {
         eprintln!("no ffmpeg on this machine: the test has nothing to say");
