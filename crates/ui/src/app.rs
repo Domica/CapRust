@@ -1,4 +1,4 @@
-use crate::i18n_helper::tr;
+use crate::i18n_helper::{tr, tr_with};
 use crate::media_jobs::JobRunner;
 use crate::panels::asset_browser::AssetBrowserState;
 use crate::panels::clip_properties::{PendingEdit, PropertiesState};
@@ -422,6 +422,14 @@ pub struct CapRustApp {
     pub settings: AppSettings,
     pub ffmpeg_status: caprust_core::FfmpegStatus,
     pub last_dnd_payload: Option<Vec<uuid::Uuid>>,
+    /// Media IDs imported from an OS-level file drop this frame, plus the
+    /// pointer position at drop time. `render_timeline_panel` consumes it
+    /// once the lane geometry is known, so an OS drop onto a lane lands on
+    /// the exact same snap + single-undo path as a media-bin drag.
+    pub pending_os_drop: Option<(Vec<uuid::Uuid>, Option<egui::Pos2>)>,
+    /// A `.caprust` file dropped onto the editor while there are unsaved
+    /// changes. Acted on by the confirmation modal, `None` otherwise.
+    pub pending_drop_project_open: Option<std::path::PathBuf>,
     pub recent: RecentList,
     /// A project a remote client asked to open, recorded during the
     /// MCP batch and acted on once the borrow of `self.project` is
@@ -1743,6 +1751,8 @@ impl CapRustApp {
             settings,
             ffmpeg_status: ffmpeg_status.clone(),
             last_dnd_payload: None,
+            pending_os_drop: None,
+            pending_drop_project_open: None,
             recent,
             pending_remote_open: None,
             pending_remote_export: None,
@@ -11022,6 +11032,34 @@ impl CapRustApp {
             }
         }
 
+        // An OS file drop onto a timeline lane reuses the exact same
+        // snap + single-undo insertion path as a media-bin drag. The IDs
+        // were imported into the bin by `drain_os_file_drop` earlier this
+        // frame; `hover` was the cursor position at drop time, so only
+        // drops that actually landed on a lane are inserted here.
+        if let Some((os_ids, Some(pp))) = self.pending_os_drop.take() {
+            if let Some(pos) = all_lane_rects.iter().position(|r| r.contains(pp)) {
+                // `all_lane_rects` follows `display_order`, so map
+                // back to the real track index for the clip.
+                let ti = order[pos];
+                let lane_rect = all_lane_rects[pos];
+                let rel = (pp.x - lane_rect.left() + scroll_x).max(0.0);
+                let raw_ms = (rel / px_per_ms) as u64;
+                let dur = self
+                    .project
+                    .media()
+                    .items
+                    .iter()
+                    .find(|m| os_ids.first() == Some(&m.id))
+                    .map(|m| m.duration_ms)
+                    .unwrap_or(0);
+                let snapped_ms = self
+                    .snap_ms(uuid::Uuid::nil(), ti, raw_ms as i64, dur, px_per_ms)
+                    .max(0) as u64;
+                pending_drop = Some((os_ids, ti, snapped_ms));
+            }
+        }
+
         if let Some((mids, ti, t)) = pending_drop {
             use caprust_core::{Clip, MediaKind};
             // Build every clip first, then wrap in either a single
@@ -15059,6 +15097,232 @@ impl CapRustApp {
         tracing::info!("recording imported into media bin: {}", path.display());
     }
 
+    /// Handle media and `.caprust` project files dragged from the operating
+    /// system's file explorer onto the editor window.
+    ///
+    /// Called once per frame in `update` before the editor renders. egui
+    /// delivers OS drops in `raw.dropped_files` with a real `path` on
+    /// desktop; the start screen already uses the same field for `.caprust`
+    /// files, so this only runs in `AppMode::Editor` and never double-loads.
+    ///
+    /// Media goes through `AddMediaCommand` (undoable) and the standard
+    /// probe/thumbnail runner. If the cursor was over a timeline lane at
+    /// drop time, the imported IDs are parked in `pending_os_drop` so
+    /// `render_timeline_panel` can place them on the same snap + single-undo
+    /// path as a media-bin drag once the lane geometry is known.
+    fn drain_os_file_drop(&mut self, ctx: &egui::Context) {
+        // `render_timeline_panel` consumes this only when it renders, so
+        // clear any unconsumed drop from the previous frame first. That
+        // prevents a drop made while the timeline was hidden from landing
+        // later under a stale cursor position.
+        self.pending_os_drop = None;
+        if self.mode != AppMode::Editor {
+            return;
+        }
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .filter_map(|f| f.path.clone())
+                .collect()
+        });
+        if dropped.is_empty() {
+            return;
+        }
+        let hover = ctx.input(|i| i.pointer.hover_pos());
+        let parsed = crate::file_drop::classify(dropped);
+        if parsed.is_empty() {
+            return;
+        }
+
+        // A dropped project replaces the current one. Guard against
+        // throwing away unsaved work with the same dirty check autosave
+        // uses.
+        if let Some(project_path) = parsed.projects.into_iter().next() {
+            let dirty = Some(self.project.render_hash()) != self.last_saved_hash;
+            if dirty {
+                self.pending_drop_project_open = Some(project_path);
+            } else {
+                self.load_project_from(&project_path.to_string_lossy());
+            }
+            return;
+        }
+
+        let mut added_ids: Vec<uuid::Uuid> = Vec::new();
+        let mut skipped_duplicates = 0usize;
+        let mut failed = 0usize;
+        for (path, kind) in parsed.media {
+            let path_str = path.to_string_lossy().into_owned();
+            if self.project.media().find_by_path(&path_str).is_some() {
+                skipped_duplicates += 1;
+                continue;
+            }
+            let cmd =
+                caprust_core::commands::add_media::AddMediaCommand::new(path_str.clone(), kind);
+            if let Err(e) = self.undo_stack.execute(Box::new(cmd), &mut self.project) {
+                tracing::error!("OS drop import {}: {e}", path.display());
+                failed += 1;
+                continue;
+            }
+            let Some(item) = self
+                .project
+                .media()
+                .items
+                .iter()
+                .find(|m| m.path == path_str)
+                .cloned()
+            else {
+                failed += 1;
+                continue;
+            };
+            self.job_runner.enqueue(
+                &item,
+                self.ffmpeg_status
+                    .ffmpeg
+                    .clone()
+                    .map(std::path::PathBuf::from),
+                self.ffmpeg_status
+                    .ffprobe
+                    .clone()
+                    .map(std::path::PathBuf::from),
+            );
+            added_ids.push(item.id);
+        }
+
+        if !added_ids.is_empty() {
+            self.pending_os_drop = Some((added_ids.clone(), hover));
+            let n = added_ids.len();
+            let mut msg = tr_with("toast-drop-imported", &[("n", &n.to_string())]);
+            let skipped = skipped_duplicates + parsed.ignored + failed;
+            if skipped > 0 {
+                msg.push(' ');
+                msg.push_str(&tr_with(
+                    "toast-drop-skipped",
+                    &[("n", &skipped.to_string())],
+                ));
+            }
+            self.toast(msg);
+        } else if failed > 0 {
+            self.toast_error(tr("toast-drop-failed"));
+        } else if skipped_duplicates > 0 || parsed.ignored > 0 {
+            let skipped = skipped_duplicates + parsed.ignored;
+            self.toast(tr_with(
+                "toast-drop-skipped",
+                &[("n", &skipped.to_string())],
+            ));
+        }
+    }
+
+    /// Confirmation when a `.caprust` file is dropped onto the editor while
+    /// the current project has unsaved changes.
+    fn show_drop_project_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.pending_drop_project_open.clone() else {
+            return;
+        };
+        let mut apply = false;
+        let mut cancel = false;
+
+        egui::Window::new(tr("drop-project-confirm-title"))
+            .id(egui::Id::new("drop_project_confirm_modal"))
+            .resizable(false)
+            .collapsible(false)
+            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
+            .default_width(400.0)
+            .show(ctx, |ui| {
+                ui.label(tr_with(
+                    "drop-project-confirm-body",
+                    &[(
+                        "name",
+                        &path.file_name().unwrap_or_default().to_string_lossy(),
+                    )],
+                ));
+                ui.add_space(space::M);
+                ui.horizontal(|ui| {
+                    let ok = egui::Button::new(
+                        egui::RichText::new(tr("drop-project-confirm-apply"))
+                            .color(egui::Color32::WHITE)
+                            .strong(),
+                    )
+                    .fill(egui::Color32::from_rgb(34, 139, 230));
+                    if ui.add(ok).clicked() {
+                        apply = true;
+                    }
+                    if ui.button(tr("drop-project-confirm-cancel")).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+
+        if cancel {
+            self.pending_drop_project_open = None;
+            return;
+        }
+        if apply {
+            let p = path.to_string_lossy().into_owned();
+            self.pending_drop_project_open = None;
+            self.load_project_from(&p);
+        }
+    }
+
+    /// Non-interactive overlay shown while files are being dragged over
+    /// the editor window, so the user can see that drop is supported and
+    /// where it will land. Uses `Order::Tooltip` so it never eats the drop
+    /// event or interferes with the UI underneath.
+    fn show_file_drop_overlay(&mut self, ctx: &egui::Context) {
+        if self.mode != AppMode::Editor {
+            return;
+        }
+        let hovering = ctx.input(|i| !i.raw.hovered_files.is_empty());
+        if !hovering {
+            return;
+        }
+        let screen = ctx.screen_rect();
+        egui::Area::new(egui::Id::new("os_file_drop_overlay"))
+            .order(egui::Order::Tooltip)
+            .interactable(false)
+            .fixed_pos(screen.left_top())
+            .show(ctx, |ui| {
+                let painter = ui.painter();
+                painter.rect_filled(
+                    screen,
+                    egui::CornerRadius::ZERO,
+                    egui::Color32::from_black_alpha(120),
+                );
+                painter.rect_stroke(
+                    screen.shrink(6.0),
+                    egui::CornerRadius::same(12),
+                    egui::Stroke::new(2.0_f32, ui.visuals().selection.bg_fill),
+                    egui::StrokeKind::Inside,
+                );
+                let centre = screen.center();
+                let galley = painter.layout_no_wrap(
+                    tr("drop-overlay-hint"),
+                    egui::FontId::proportional(text::XL),
+                    egui::Color32::WHITE,
+                );
+                let box_rect = egui::Rect::from_center_size(
+                    centre,
+                    galley.size() + egui::vec2(space::XXL, space::XL),
+                );
+                painter.rect_filled(
+                    box_rect,
+                    egui::CornerRadius::same(12),
+                    ui.visuals().panel_fill,
+                );
+                painter.rect_stroke(
+                    box_rect,
+                    egui::CornerRadius::same(12),
+                    egui::Stroke::new(1.5_f32, ui.visuals().selection.bg_fill),
+                    egui::StrokeKind::Inside,
+                );
+                painter.galley(
+                    box_rect.center() - galley.size() * 0.5,
+                    galley,
+                    egui::Color32::WHITE,
+                );
+            });
+    }
+
     /// Modal for renaming the currently-selected track. Opened from
     /// the track header context menu.
     fn show_track_rename_window(&mut self, ctx: &egui::Context) {
@@ -16771,6 +17035,9 @@ impl eframe::App for CapRustApp {
         crate::widgets::motion::set_reduced(ctx, self.settings.reduce_motion);
         self.theme.apply(ctx);
 
+        // OS-level drag & drop from the file explorer into the editor.
+        self.drain_os_file_drop(ctx);
+
         // Poll export events.
         self.poll_export();
 
@@ -17051,6 +17318,10 @@ impl eframe::App for CapRustApp {
         if self.template_confirm.is_some() {
             self.show_template_confirm_window(ctx);
         }
+        if self.pending_drop_project_open.is_some() {
+            self.show_drop_project_confirm_window(ctx);
+        }
+        self.show_file_drop_overlay(ctx);
         self.show_toasts(ctx);
         self.show_update_toast(ctx);
         if self.narration_input.open {
