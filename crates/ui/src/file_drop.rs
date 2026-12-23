@@ -87,6 +87,7 @@ pub fn os_drop_pointer_pos(ctx: &egui::Context) -> Option<egui::Pos2> {
 /// (physical px / `pixels_per_point`), while egui pointer coordinates are
 /// relative to the client area's top-left corner. Dividing by `ppp` first and
 /// subtracting `inner.min` therefore yields the same space as `hover_pos()`.
+#[cfg(any(target_os = "windows", test))]
 fn screen_px_to_egui_pos(screen_px: (f32, f32), inner: egui::Rect, ppp: f32) -> egui::Pos2 {
     egui::pos2(
         screen_px.0 / ppp - inner.min.x,
