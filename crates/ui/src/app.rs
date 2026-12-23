@@ -15129,7 +15129,10 @@ impl CapRustApp {
         if dropped.is_empty() {
             return;
         }
-        let hover = ctx.input(|i| i.pointer.hover_pos());
+        // On Windows the OS drop event carries no cursor position, so
+        // `hover_pos()` is often None here. Ask the OS for the real drop
+        // point so a drop on a timeline lane can insert clips there.
+        let hover = crate::file_drop::os_drop_pointer_pos(ctx);
         let parsed = crate::file_drop::classify(dropped);
         if parsed.is_empty() {
             return;

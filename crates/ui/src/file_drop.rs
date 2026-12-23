@@ -58,6 +58,62 @@ pub fn classify(paths: impl IntoIterator<Item = PathBuf>) -> DroppedPaths {
     out
 }
 
+/// Best-effort pointer position in egui points at the moment an OS file drop
+/// is processed.
+///
+/// On Windows, `winit`'s `IDropTarget::Drop` discards the drop coordinates
+/// (`_pt`) and `egui-winit` does not emit a `CursorMoved` event for the drop,
+/// so `pointer.hover_pos()` is usually `None` during an Explorer drag. That
+/// made a drop onto a timeline lane look like a drop anywhere else: the media
+/// was imported into the bin, but no clip was inserted on the lane. Querying
+/// the OS cursor directly and mapping it into the window's egui coordinate
+/// space lets the caller hit-test the actual drop lane.
+pub fn os_drop_pointer_pos(ctx: &egui::Context) -> Option<egui::Pos2> {
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(screen_px) = win32_cursor_screen_px() {
+            let ppp = ctx.pixels_per_point();
+            if let Some(inner) = ctx.input(|i| i.viewport().inner_rect) {
+                return Some(screen_px_to_egui_pos(screen_px, inner, ppp));
+            }
+        }
+    }
+    ctx.input(|i| i.pointer.hover_pos())
+}
+
+/// Map a physical screen-pixel cursor position into egui window-local points.
+///
+/// `viewport().inner_rect` is the window's client area in *screen points*
+/// (physical px / `pixels_per_point`), while egui pointer coordinates are
+/// relative to the client area's top-left corner. Dividing by `ppp` first and
+/// subtracting `inner.min` therefore yields the same space as `hover_pos()`.
+fn screen_px_to_egui_pos(screen_px: (f32, f32), inner: egui::Rect, ppp: f32) -> egui::Pos2 {
+    egui::pos2(
+        screen_px.0 / ppp - inner.min.x,
+        screen_px.1 / ppp - inner.min.y,
+    )
+}
+
+#[cfg(target_os = "windows")]
+fn win32_cursor_screen_px() -> Option<(f32, f32)> {
+    #[repr(C)]
+    struct WinPoint {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        #[link_name = "GetCursorPos"]
+        fn get_cursor_pos(lp_point: *mut WinPoint) -> i32;
+    }
+    let mut pt = WinPoint { x: 0, y: 0 };
+    // SAFETY: `pt` is a valid, writable pointer to a `WinPoint`.
+    if unsafe { get_cursor_pos(&mut pt) } == 0 {
+        return None;
+    }
+    Some((pt.x as f32, pt.y as f32))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,5 +164,21 @@ mod tests {
     #[test]
     fn empty_drop_is_empty() {
         assert!(classify(std::iter::empty()).is_empty());
+    }
+
+    #[test]
+    fn screen_px_maps_to_egui_local_points_at_100_percent() {
+        let inner = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(800.0, 600.0));
+        let pos = screen_px_to_egui_pos((300.0, 500.0), inner, 1.0);
+        assert!((pos.x - 200.0).abs() < 1e-3);
+        assert!((pos.y - 300.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn screen_px_maps_to_egui_local_points_at_150_percent() {
+        let inner = egui::Rect::from_min_size(egui::pos2(100.0, 200.0), egui::vec2(800.0, 600.0));
+        let pos = screen_px_to_egui_pos((450.0, 750.0), inner, 1.5);
+        assert!((pos.x - 200.0).abs() < 1e-3);
+        assert!((pos.y - 300.0).abs() < 1e-3);
     }
 }
