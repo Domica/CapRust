@@ -188,79 +188,120 @@ pub fn render_single_frame(
     } else {
         plan.build_video_only_filtergraph()?
     };
-    let mut args: Vec<String> = vec!["-y".into(), "-hide_banner".into()];
-    if !blank {
-        push_plan_inputs(&mut args, plan, fps);
-    }
-    args.push("-filter_complex".into());
-    args.push(fg);
-    // Same output-seek rule as the streaming preview: only when the
-    // planner did not already rewrite the inputs seek-relative.
-    if !plan.seek_optimized && at_ms > 0 {
-        args.push("-ss".into());
-        args.push(format!("{:.6}", at_ms as f64 / 1000.0));
-    }
-    args.push("-map".into());
-    args.push(format!("[{v_label}]"));
-    args.push("-frames:v".into());
-    args.push("1".into());
-    // Force RGBA pixel format for PNG encoder compatibility.
-    args.push("-pix_fmt".into());
-    args.push("rgba".into());
-    // Single-image write: without this the image2 muxer warns
-    // that the filename lacks a %03d sequence pattern.
-    // -update 1 tells it to overwrite one file, which is
-    // exactly what a single-frame capture wants.
-    args.push("-update".into());
-    args.push("1".into());
-    // Output path: escape for ffmpeg output (Windows quoting, not filter escaping).
-    let out_escaped = escape_output_path(out);
-    args.push(out_escaped);
 
-    tracing::debug!(
-        "save-frame: ffmpeg args: {}",
-        args.iter()
-            .map(|a| if a.contains(' ') {
-                format!("{a:?}")
-            } else {
-                a.clone()
-            })
-            .collect::<Vec<_>>()
-            .join(" ")
-    );
-
-    let output = {
-        // Same 32K argv protection as export (big non-seek-optimized
-        // previews carry every input).
-        let _script_guard = crate::filter_script::swap_filter_complex(&mut args)?;
-        crate::silent_cmd::silent_command(ffmpeg)
-            .args(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output()
-            .with_context(|| "spawn frame-capture ffmpeg".to_string())?
+    // Output-side `-ss` drops decoded frames until `at_ms`, then
+    // `-frames:v 1` writes one. When the playhead sits past the last
+    // frame the graph emits -- which happens on every playback near the
+    // end of a clip, because the playhead is clocked in wall time while
+    // the last frame's PTS is one frame before the clip's nominal end --
+    // ffmpeg exits 0 having written nothing and the caller sees
+    // "frame file missing" (os error 2). Clamp the seek one frame
+    // inside the graph's duration, and step back a frame at a time if
+    // the graph still emits nothing at that timestamp.
+    let fps = if fps > 0.0 {
+        fps
+    } else {
+        plan.fps_num as f64 / plan.fps_den as f64
     };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        tracing::error!(
-            "save-frame: ffmpeg failed with status {}: stderr={}",
-            output.status,
-            stderr
-        );
-        anyhow::bail!(
-            "frame capture exited with {}: {}",
-            output.status,
-            stderr.lines().last().unwrap_or("")
-        );
+    let frame_sec = 1.0 / fps.max(1.0);
+    let max_seek_sec = (plan.total_duration_sec - 1.5 * frame_sec).max(0.0);
+
+    // Build and run one single-frame capture. Returns true when a
+    // non-empty frame file landed on disk, false when ffmpeg succeeded
+    // but emitted no frame (the seek landed past the last frame).
+    let run_capture =
+        |graph: &str, label: &str, with_inputs: bool, seek_sec: f64| -> Result<bool> {
+            let mut args: Vec<String> = vec!["-y".into(), "-hide_banner".into()];
+            if with_inputs {
+                push_plan_inputs(&mut args, plan, fps);
+            }
+            args.push("-filter_complex".into());
+            args.push(graph.to_string());
+            // Same output-seek rule as the streaming preview: only when the
+            // planner did not already rewrite the inputs seek-relative.
+            if !plan.seek_optimized && seek_sec > 0.0 {
+                args.push("-ss".into());
+                args.push(format!("{:.6}", seek_sec));
+            }
+            args.push("-map".into());
+            args.push(format!("[{label}]"));
+            args.push("-frames:v".into());
+            args.push("1".into());
+            // Force RGBA pixel format for PNG encoder compatibility.
+            args.push("-pix_fmt".into());
+            args.push("rgba".into());
+            // Single-image write: without this the image2 muxer warns
+            // that the filename lacks a %03d sequence pattern.
+            // -update 1 tells it to overwrite one file, which is
+            // exactly what a single-frame capture wants.
+            args.push("-update".into());
+            args.push("1".into());
+            // Output path: escape for ffmpeg output (Windows quoting, not filter escaping).
+            args.push(escape_output_path(out));
+
+            tracing::debug!(
+                "save-frame: ffmpeg args: {}",
+                args.iter()
+                    .map(|a| if a.contains(' ') {
+                        format!("{a:?}")
+                    } else {
+                        a.clone()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+
+            let output = {
+                // Same 32K argv protection as export (big non-seek-optimized
+                // previews carry every input).
+                let _script_guard = crate::filter_script::swap_filter_complex(&mut args)?;
+                crate::silent_cmd::silent_command(ffmpeg)
+                    .args(&args)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .output()
+                    .with_context(|| "spawn frame-capture ffmpeg".to_string())?
+            };
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                tracing::error!(
+                    "save-frame: ffmpeg failed with status {}: stderr={}",
+                    output.status,
+                    stderr
+                );
+                anyhow::bail!(
+                    "frame capture exited with {}: {}",
+                    output.status,
+                    stderr.lines().last().unwrap_or("")
+                );
+            }
+            Ok(std::fs::metadata(out).map(|m| m.len() > 0).unwrap_or(false))
+        };
+
+    if !blank {
+        let mut seek_sec = (at_ms as f64 / 1000.0).min(max_seek_sec);
+        for _ in 0..6 {
+            if run_capture(&fg, &v_label, true, seek_sec)? {
+                return Ok(());
+            }
+            if seek_sec <= 0.0 {
+                break;
+            }
+            seek_sec = (seek_sec - frame_sec).max(0.0);
+        }
     }
-    let len = std::fs::metadata(out)
-        .with_context(|| format!("frame file missing: {}", out.display()))?
-        .len();
-    if len == 0 {
-        anyhow::bail!("frame capture wrote an empty file");
+
+    // Last resort: one plain black frame so the preview never fails with
+    // "frame file missing" even if the graph emitted nothing at all.
+    let blank_fg = format!(
+        "color=c=black:s={}x{}:r={}/{}:d=1[v_blank]",
+        plan.width, plan.height, plan.fps_num, plan.fps_den
+    );
+    if run_capture(&blank_fg, "v_blank", false, 0.0)? {
+        return Ok(());
     }
-    Ok(())
+    anyhow::bail!("frame file missing: {}", out.display())
 }
 
 impl PreviewRenderer {
@@ -718,6 +759,80 @@ mod tests {
             .expect("a blank preview frame is rendered");
         let bytes = std::fs::read(&out).expect("the frame file exists");
         assert_eq!(&bytes[0..2], &[0xff, 0xd8], "the frame is a JPEG");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Playback clocks the playhead in wall time, so `at_ms` can land
+    /// within the last frame interval (or past the end) of a clip. The
+    /// output-side `-ss` then drops every frame and ffmpeg exits 0
+    /// without writing a file -> "frame file missing" (os error 2).
+    /// Capturing anywhere from 0 ms through past the end must always
+    /// yield a real JPEG.
+    #[test]
+    fn frame_capture_near_the_end_never_fails_with_missing_file() {
+        let ffmpeg = std::path::PathBuf::from("ffmpeg");
+        if !std::process::Command::new(&ffmpeg)
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            eprintln!("no ffmpeg on this machine: the test has nothing to say");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("caprust-tail-frame-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.mp4");
+        let made = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=64x64:rate=10:duration=2",
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p",
+            ])
+            .arg(&source)
+            .output()
+            .expect("ffmpeg runs");
+        assert!(made.status.success(), "sample clip failed");
+
+        let mut project = caprust_core::ProjectState::default();
+        project.add_clip_for_test(caprust_core::Clip::new_video(
+            source.to_string_lossy().as_ref(),
+            0,
+            0,
+            2_000,
+        ));
+        let plan = plan_from_project(
+            &project,
+            64,
+            64,
+            30,
+            1,
+            18,
+            RateMode::Vbr,
+            8000,
+            "veryfast",
+            &dir,
+            0,
+            VideoEncoder::H264Cpu,
+        )
+        .expect("plan builds");
+
+        for at_ms in [0u64, 400, 1_900, 1_950, 1_990, 1_999, 2_000, 2_500] {
+            let out = dir.join(format!("frame-{at_ms}.jpg"));
+            super::render_single_frame(&ffmpeg, &plan, at_ms, &out, 30.0)
+                .unwrap_or_else(|e| panic!("at {at_ms} ms: {e:#}"));
+            let bytes = std::fs::read(&out).expect("the frame file exists");
+            assert_eq!(&bytes[0..2], &[0xff, 0xd8], "at {at_ms} ms not a JPEG");
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 }

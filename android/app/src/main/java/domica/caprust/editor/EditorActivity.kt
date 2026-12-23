@@ -526,11 +526,27 @@ class EditorActivity : Activity() {
 
     /** The main editor: preview, timeline, add media, export. */
     private fun buildEditor(): View {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+        // The whole editor lives in one vertical ScrollView so that a
+        // long engine error, a big font scale, or a short screen can
+        // never push the timeline off the bottom: everything stays
+        // reachable by scrolling. A single outer ScrollView (with the
+        // timeline added directly, no nested scroll) also avoids the
+        // nested-scroll conflict two vertical ScrollViews would cause.
+        val root = ScrollView(this).apply {
             setBackgroundColor(0xFF101014.toInt())
+            isFillViewport = true
+            setPadding(dp(12), dp(12), dp(12), dp(12))
         }
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        root.addView(
+            inner,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -554,32 +570,40 @@ class EditorActivity : Activity() {
             setPadding(dp(8), 0, 0, 0)
         }
         header.addView(headerTitle)
-        root.addView(header)
+        inner.addView(header)
 
         status = TextView(this).apply {
             text = getString(R.string.editor_ready)
             setTextColor(0xFF9AA0A6.toInt())
             textSize = 13f
+            // A full "-32000 render the preview frame at ... frame file
+            // missing: /data/user/0/.../frame-xxx.jpg" message is long
+            // enough to wrap to many lines and push the timeline off
+            // the screen. One ellipsized line keeps the layout stable.
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        root.addView(status)
+        inner.addView(status)
 
         preview = ImageView(this).apply {
             // FIT_CENTER letterboxes the frame inside its box. With
-            // adjustViewBounds the ImageView instead grew to the video's
-            // full 9:16 aspect ratio and pushed the timeline off-screen.
+            // adjustViewBounds the ImageView grew to the video's full
+            // 9:16 aspect ratio and hid the timeline below it.
             scaleType = ImageView.ScaleType.FIT_CENTER
             setBackgroundColor(0xFF1A1A20.toInt())
             contentDescription = getString(R.string.editor_preview)
         }
-        // 0dp + weight lets LinearLayout share the leftover height.
-        // MATCH_PARENT + weight measured the preview at full screen and
-        // squeezed the timeline below it to zero height.
-        root.addView(
+        // A bounded height (about a third of the screen, clamped) keeps
+        // the preview generous without ever starving the controls or
+        // timeline below it, on any screen or font scale.
+        val previewHeight = (resources.displayMetrics.heightPixels * 0.32)
+            .toInt()
+            .coerceIn(dp(160), dp(320))
+        inner.addView(
             preview,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+                previewHeight,
             ),
         )
 
@@ -597,7 +621,7 @@ class EditorActivity : Activity() {
             button(R.string.editor_fwd5) { transport("seek_fwd", byMs = 5000L) },
             LinearLayout.LayoutParams(0, dp(40), 1f),
         )
-        root.addView(transportRow)
+        inner.addView(transportRow)
 
         val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         buttons.addView(
@@ -620,11 +644,11 @@ class EditorActivity : Activity() {
             button(R.string.editor_export) { startExport() },
             LinearLayout.LayoutParams(0, dp(44), 1f),
         )
-        root.addView(buttons)
+        inner.addView(buttons)
 
         // Media bin: every imported file appears here. Hold one to drag
         // it onto a timeline row; tap to append it to the timeline.
-        root.addView(
+        inner.addView(
             TextView(this).apply {
                 text = getString(R.string.editor_media_bin)
                 textSize = 12f
@@ -641,7 +665,7 @@ class EditorActivity : Activity() {
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
         )
-        root.addView(
+        inner.addView(
             binScroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -653,11 +677,15 @@ class EditorActivity : Activity() {
             setTextColor(0xFF8AB4F8.toInt())
             textSize = 13f
         }
-        root.addView(exportProgress)
+        inner.addView(exportProgress)
 
         // The timeline: one drawn row per track, clips placed by start
         // and duration. Tap a clip for its action sheet, drag it to move
         // it in time and/or between tracks, or drop a media-bin item here.
+        // Added directly to the editor's ScrollView (no nested scroll):
+        // resizeTimeline() sizes it to exactly as many rows as the
+        // project has tracks, and the outer ScrollView scrolls a tall
+        // timeline or a short screen.
         timelineView = TimelineView(this).apply {
             onPick = { id ->
                 selectedClip = id
@@ -677,21 +705,11 @@ class EditorActivity : Activity() {
                 addMediaAt(mediaId, startMs, track)
             }
         }
-        val scroll = ScrollView(this)
-        scroll.addView(
+        inner.addView(
             timelineView,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(160),
-            ),
-        )
-        // A fixed, guaranteed slice of the screen so the timeline is
-        // always visible next to the preview; the inner ScrollView
-        // handles projects with many tracks.
-        root.addView(
-            scroll,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(170),
+                dp(160),
             ),
         )
 

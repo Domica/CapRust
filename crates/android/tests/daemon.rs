@@ -452,3 +452,49 @@ fn probing_updates_a_clip_added_before_the_probe_finished() {
         b64.len()
     );
 }
+
+/// The phone plays by calling `preview_transport(play)` and then polling
+/// `preview_frame` on a 400 ms ticker. The playhead advances in wall
+/// time, so it lands inside the last frame interval of the clip before
+/// wrapping to 0. Output-side `-ss` past the last frame used to make
+/// ffmpeg exit 0 without writing a file -> "-32000 frame file missing"
+/// on play. Polling across the whole clip must never return an error.
+#[test]
+fn playing_through_the_end_never_reports_frame_file_missing() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("play-tail");
+    let clip = sample_video(&dir);
+    let (port, token) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c = Client::connect(port, &token);
+
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media.get("media_id").and_then(|i| i.as_str()).unwrap();
+    c.result(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 1, "start_ms": 0}),
+    );
+    let started = c.result_json("preview_transport", json!({"action": "play"}));
+    assert_eq!(started.get("handled").and_then(|v| v.as_bool()), Some(true));
+
+    // 400 ms ticks across a 2 s clip, long enough to cross the tail.
+    for _ in 0..12 {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        let reply = c.call("preview_frame", json!({"width": 320}));
+        assert!(
+            reply.get("error").is_none(),
+            "preview_frame failed while playing: {reply:?}"
+        );
+        let text = reply
+            .get("result")
+            .and_then(|v| v.get("content"))
+            .and_then(|v| v.get(0))
+            .and_then(|v| v.get("text"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        assert!(!text.is_empty(), "a frame came back on tick");
+    }
+}
