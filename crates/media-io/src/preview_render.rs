@@ -170,9 +170,28 @@ pub fn render_single_frame(
                 .with_context(|| format!("create screenshots dir {}", parent.display()))?;
         }
     }
-    let (fg, v_label) = plan.build_video_only_filtergraph()?;
+    // An empty or not-yet-probed timeline has `total_duration_sec == 0`,
+    // so the black base in the plan's filtergraph has `d=0` and emits no
+    // frame: ffmpeg exits 0 without writing the file, and the caller sees
+    // "frame file missing" (os error 2) on every preview tick. Render one
+    // plain black frame instead so a freshly opened / just-imported project
+    // shows a clean blank preview rather than an error.
+    let blank = plan.total_duration_sec <= 0.0;
+    let (fg, v_label) = if blank {
+        (
+            format!(
+                "color=c=black:s={}x{}:r={}/{}:d=1[v_blank]",
+                plan.width, plan.height, plan.fps_num, plan.fps_den
+            ),
+            "v_blank".to_string(),
+        )
+    } else {
+        plan.build_video_only_filtergraph()?
+    };
     let mut args: Vec<String> = vec!["-y".into(), "-hide_banner".into()];
-    push_plan_inputs(&mut args, plan, fps);
+    if !blank {
+        push_plan_inputs(&mut args, plan, fps);
+    }
     args.push("-filter_complex".into());
     args.push(fg);
     // Same output-seek rule as the streaming preview: only when the
@@ -645,6 +664,60 @@ mod tests {
             full_fg.starts_with(&still_fg),
             "still graph is not the playback video chain:\nstill={still_fg}\nfull={full_fg}"
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// An empty / not-yet-probed project has `total_duration_sec == 0`.
+    /// The plan's black base would then be `d=0` and emit no frame, so
+    /// `render_single_frame` must fall back to one plain black frame
+    /// instead of failing with "frame file missing" (os error 2).
+    #[test]
+    fn zero_duration_plan_still_writes_a_black_frame() {
+        let ffmpeg = std::path::PathBuf::from("ffmpeg");
+        if !std::process::Command::new(&ffmpeg)
+            .arg("-version")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+        {
+            eprintln!("no ffmpeg on this machine: the test has nothing to say");
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("caprust-blank-frame-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.mp4");
+        std::fs::write(&source, b"").unwrap();
+        let mut project = caprust_core::ProjectState::default();
+        // A 0 ms clip stands in for media that was imported before its
+        // probe finished; total_duration_sec stays 0.
+        project.add_clip_for_test(caprust_core::Clip::new_video(
+            source.to_string_lossy().as_ref(),
+            0,
+            0,
+            0,
+        ));
+        let plan = plan_from_project(
+            &project,
+            64,
+            64,
+            24,
+            1,
+            18,
+            RateMode::Vbr,
+            8000,
+            "veryfast",
+            &dir,
+            0,
+            VideoEncoder::H264Cpu,
+        )
+        .expect("plan builds with a zero-length clip");
+        assert_eq!(plan.total_duration_sec, 0.0);
+
+        let out = dir.join("frame-0.jpg");
+        super::render_single_frame(&ffmpeg, &plan, 0, &out, 24.0)
+            .expect("a blank preview frame is rendered");
+        let bytes = std::fs::read(&out).expect("the frame file exists");
+        assert_eq!(&bytes[0..2], &[0xff, 0xd8], "the frame is a JPEG");
         std::fs::remove_dir_all(&dir).ok();
     }
 }

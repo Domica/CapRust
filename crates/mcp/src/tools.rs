@@ -1120,9 +1120,16 @@ fn add_clip_to_timeline(
         .with_context(|| format!("no media with id {media_id}"))?;
 
     let path = media.path.clone();
-    let dur = media.duration_ms;
     let kind = media.kind;
     let media_id = media.id;
+    // ffprobe reports no duration for stills, so a freshly picked photo
+    // has media.duration_ms == 0. A 0 ms clip makes total_duration_sec 0
+    // and the preview renders no frame ("frame file missing", os error 2).
+    // Seed stills with the same 3 s default the desktop's OS-drop path uses.
+    let dur = match kind {
+        MediaKind::Image if media.duration_ms == 0 => 3_000,
+        _ => media.duration_ms,
+    };
 
     let mut clip = match kind {
         MediaKind::Video => Clip::new_video(&path, track_index, start_ms, dur),

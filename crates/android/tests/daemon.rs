@@ -338,3 +338,55 @@ fn the_daemon_starts_empty_when_there_is_no_project_file() {
         "nothing is written until new_project"
     );
 }
+
+/// The phone imports media and immediately adds it to the timeline, so the
+/// clip is created with the media's initial 0 ms duration before the probe
+/// lands. Probing must then update the clip too, or its duration stays 0,
+/// `total_duration_sec` stays 0, and `preview_frame` fails with
+/// "frame file missing" (os error 2) on every poll.
+#[test]
+fn probing_updates_a_clip_added_before_the_probe_finished() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("probe-clip");
+    let clip = sample_video(&dir);
+    let (port, token) = start(&dir);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let mut c = Client::connect(port, &token);
+
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media
+        .get("media_id")
+        .and_then(|i| i.as_str())
+        .expect("the media has an id");
+    c.result(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 1, "start_ms": 0}),
+    );
+
+    // The clip now has a real length once the daemon probes the media.
+    let clips = c.result_json("list_clips", json!({}));
+    let clips: Vec<Value> = serde_json::from_value(clips).unwrap_or_default();
+    assert_eq!(clips.len(), 1, "one clip: {clips:?}");
+    let dur = clips[0]
+        .get("duration_ms")
+        .and_then(|d| d.as_u64())
+        .unwrap_or(0);
+    assert!(dur > 0, "the clip got its probed duration: {clips:?}");
+
+    // And the preview renders a real frame, not a "frame file missing" error.
+    let frame = c.result("preview_frame", json!({"width": 320}));
+    let b64 = frame
+        .get("content")
+        .and_then(|v| v.get(0))
+        .and_then(|v| v.get("text"))
+        .and_then(|v| v.as_str())
+        .expect("a frame");
+    assert!(
+        b64.len() > 1000,
+        "the frame is a picture: {} bytes",
+        b64.len()
+    );
+}

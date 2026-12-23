@@ -404,6 +404,32 @@ impl Daemon {
                 item.has_audio = probe.has_audio;
                 item.probe_done = true;
             }
+            // A clip placed right after `add_media` was built with the
+            // media's initial 0 ms duration, before the probe finished.
+            // The desktop does this in `media_jobs::drain`; the daemon has
+            // no background job, so update the clips here. Otherwise the
+            // clip stays 0 ms, `total_duration_sec` is 0, and the preview
+            // renders no frame at all ("frame file missing", os error 2).
+            if probe.duration_ms > 0 {
+                let target_ids: Vec<uuid::Uuid> = self
+                    .project
+                    .clips()
+                    .iter()
+                    .filter(|c| c.media_id == Some(id))
+                    .map(|c| c.id)
+                    .collect();
+                for cid in target_ids {
+                    self.project.modify_clip_by_id(cid, |c| {
+                        let was_placeholder = c.source_duration_ms == 0;
+                        if c.source_duration_ms < probe.duration_ms {
+                            c.source_duration_ms = probe.duration_ms;
+                        }
+                        if was_placeholder && c.duration_ms < probe.duration_ms {
+                            c.duration_ms = probe.duration_ms;
+                        }
+                    });
+                }
+            }
         }
     }
 
