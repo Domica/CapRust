@@ -70,4 +70,8 @@
     <string name="editor_close">Close</string>
     <string name="editor_remove_effect">Remove effect</string>
     <string name="editor_remove_effect_named">Remove %1$s</string>
+
+    <!-- Media bin: drag imported media onto a timeline row, or tap to append. -->
+    <string name="editor_media_bin">Media bin — hold to drag onto timeline, tap to append</string>
+    <string name="editor_media_bin_empty">No imported media yet</string>
 </resources>

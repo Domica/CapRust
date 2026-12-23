@@ -2,6 +2,8 @@ package domica.caprust.editor
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.ClipData
+import android.content.ClipDescription
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -73,9 +75,15 @@ class EditorActivity : Activity() {
 
     /** Last clip list from the engine; the clip sheet reads it. */
     private var clipsCache: JSONArray = JSONArray()
+    /** Last media list from the engine; the media bin reads it. */
+    private var mediaCache: JSONArray = JSONArray()
+    /** Number of tracks the engine reports, so empty rows are droppable. */
+    private var trackCount: Int = 1
     private var selectedClip: String? = null
     private var projectName: String = ""
     private var sheet: Dialog? = null
+    /** Horizontal row of imported media chips that can be dragged. */
+    private lateinit var mediaBinRow: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -608,6 +616,33 @@ class EditorActivity : Activity() {
         )
         root.addView(buttons)
 
+        // Media bin: every imported file appears here. Hold one to drag
+        // it onto a timeline row; tap to append it to the timeline.
+        root.addView(
+            TextView(this).apply {
+                text = getString(R.string.editor_media_bin)
+                textSize = 12f
+                setTextColor(0xFF9AA0A6.toInt())
+                setPadding(0, dp(8), 0, dp(2))
+            },
+        )
+        mediaBinRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val binScroll = HorizontalScrollView(this)
+        binScroll.addView(
+            mediaBinRow,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        root.addView(
+            binScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
         exportProgress = TextView(this).apply {
             setTextColor(0xFF8AB4F8.toInt())
             textSize = 13f
@@ -615,12 +650,25 @@ class EditorActivity : Activity() {
         root.addView(exportProgress)
 
         // The timeline: one drawn row per track, clips placed by start
-        // and duration. Tapping a clip opens its action sheet.
+        // and duration. Tap a clip for its action sheet, drag it to move
+        // it in time and/or between tracks, or drop a media-bin item here.
         timelineView = TimelineView(this).apply {
             onPick = { id ->
                 selectedClip = id
                 setSelected(id)
                 showClipSheet(id)
+            }
+            onMove = { id, toMs, toTrack ->
+                engineCall(
+                    "move_clip",
+                    JSONObject()
+                        .put("clip_id", id)
+                        .put("to_ms", toMs)
+                        .put("to_track", toTrack.coerceIn(0, trackCount - 1)),
+                ) { refresh() }
+            }
+            onDropMedia = { mediaId, startMs, track ->
+                addMediaAt(mediaId, startMs, track)
             }
         }
         val scroll = ScrollView(this)
@@ -696,6 +744,15 @@ class EditorActivity : Activity() {
 
     /** Ask the engine what is on the timeline and redraw the map. */
     private fun refresh() {
+        client.call("list_tracks") { ok, text ->
+            runOnUiThread {
+                if (!ok) return@runOnUiThread
+                val tracks = try { JSONArray(text) } catch (e: Exception) { JSONArray() }
+                trackCount = maxOf(1, tracks.length())
+                timelineView.setTrackCount(trackCount)
+                resizeTimeline()
+            }
+        }
         client.call("list_clips") { ok, text ->
             runOnUiThread {
                 if (!ok) {
@@ -715,14 +772,14 @@ class EditorActivity : Activity() {
                 }
                 timelineView.setClips(clips, total)
                 timelineView.setSelected(selectedClip)
-                // Reserve exactly as many rows as the tracks need.
-                timelineView.post {
-                    val lp = timelineView.layoutParams
-                    if (lp != null) {
-                        lp.height = maxOf(timelineView.desiredHeight(timelineView.width), dp(80))
-                        timelineView.layoutParams = lp
-                    }
-                }
+                resizeTimeline()
+            }
+        }
+        client.call("list_media") { ok, text ->
+            runOnUiThread {
+                if (!ok) return@runOnUiThread
+                mediaCache = try { JSONArray(text) } catch (e: Exception) { JSONArray() }
+                renderMediaBin()
             }
         }
         client.call("get_project_summary") { ok, text ->
@@ -736,6 +793,88 @@ class EditorActivity : Activity() {
                     homeStatus?.text = n
                 }
             }
+        }
+    }
+
+    /** Reserve exactly as many rows as the tracks need. */
+    private fun resizeTimeline() {
+        timelineView.post {
+            val lp = timelineView.layoutParams
+            if (lp != null) {
+                lp.height = maxOf(timelineView.desiredHeight(timelineView.width), dp(80))
+                timelineView.layoutParams = lp
+            }
+        }
+    }
+
+    /** Insert a clip from a media bin item at [startMs] on [track]. */
+    private fun addMediaAt(mediaId: String, startMs: Long, track: Int) {
+        engineCall(
+            "add_clip_to_timeline",
+            JSONObject()
+                .put("media_id", mediaId)
+                .put("start_ms", startMs)
+                .put("track_index", track.coerceIn(0, trackCount - 1)),
+        ) { refresh() }
+    }
+
+    /** Tap on a media bin chip: append it after the last clip. */
+    private fun appendMedia(mediaId: String) {
+        var endMs = 0L
+        for (i in 0 until clipsCache.length()) {
+            val c = clipsCache.optJSONObject(i) ?: continue
+            endMs = maxOf(endMs, c.optLong("start_time_ms") + c.optLong("duration_ms", 1L))
+        }
+        addMediaAt(mediaId, endMs, 0)
+    }
+
+    /** Populate the media bin with one draggable chip per imported item. */
+    private fun renderMediaBin() {
+        mediaBinRow.removeAllViews()
+        if (mediaCache.length() == 0) {
+            mediaBinRow.addView(
+                TextView(this).apply {
+                    text = getString(R.string.editor_media_bin_empty)
+                    textSize = 12f
+                    setTextColor(0xFF6A6F76.toInt())
+                },
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+            return
+        }
+        for (i in 0 until mediaCache.length()) {
+            val m = mediaCache.optJSONObject(i) ?: continue
+            val id = m.optString("id")
+            if (id.isEmpty()) continue
+            val label = m.optString("name").ifEmpty { m.optString("kind", "?") }
+            val chip = TextView(this).apply {
+                text = label
+                textSize = 12f
+                setAllCaps(false)
+                setTextColor(0xFFE8EAED.toInt())
+                setBackgroundColor(0xFF2A2A32.toInt())
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                // Tap appends; long-press starts a drag carrying the media
+                // id, which TimelineView accepts on any track row.
+                setOnClickListener { appendMedia(id) }
+                setOnLongClickListener { v ->
+                    val data = ClipData(
+                        ClipDescription("caprust-media", arrayOf(TimelineView.DRAG_MIME)),
+                        ClipData.Item(id),
+                    )
+                    v.startDrag(data, View.DragShadowBuilder(v), null, 0)
+                }
+            }
+            mediaBinRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { setMargins(0, 0, dp(6), 0) },
+            )
         }
     }
 

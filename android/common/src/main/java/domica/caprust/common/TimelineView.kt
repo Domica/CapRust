@@ -2,14 +2,17 @@ package domica.caprust.common
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.RectF
+import android.view.DragEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.max
+import kotlin.math.round
 
 /**
  * A drawn map of the timeline: one row per track, clips as blocks
@@ -20,13 +23,23 @@ import kotlin.math.max
  * Canvas gives proportional blocks, which is the thing that makes the
  * shape of an edit visible at a glance.
  *
- * Tapping selects. Dragging is deliberately not here yet: a finger is
- * roughly ten pixels, so a drag that moves a clip by a frame is a
- * drag that is unusable without snap and a zoomable time scale, and
- * those are a separate piece of work rather than an extra gesture
- * handler.
+ * Interactions:
+ *  - Tap a clip to select it (onPick).
+ *  - Drag a clip to move it in time and/or between tracks (onMove).
+ *  - Drag a media item from the app's media bin onto a row (onDropMedia).
+ *
+ * The engine backs all three with undoable commands, so one finger
+ * gesture is one undo step. Positions snap to [SNAP_MS] so a finger is
+ * never forced to land on an exact frame.
  */
-class TimelineView(context: Context) : View(context) {
+class TimelineView(context: Context) : View(context), View.OnDragListener {
+
+    companion object {
+        /** MIME type carried by a media-bin drag; anything else is ignored. */
+        const val DRAG_MIME = "application/x-caprust-media"
+        /** Drag positions snap to this grid, in milliseconds. */
+        const val SNAP_MS = 100L
+    }
 
     /** Colour per track, cycled. Distinct enough to tell rows apart. */
     private val palette = intArrayOf(
@@ -51,6 +64,11 @@ class TimelineView(context: Context) : View(context) {
         color = context.getColor(R.color.timeline_empty)
     }
     private val selectedColor = context.getColor(R.color.timeline_selected)
+    private val ghostPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = selectedColor
+        alpha = 140
+    }
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
     private val rowHeight = 34f * resources.displayMetrics.density
     private val gap = 3f * resources.displayMetrics.density
@@ -58,19 +76,50 @@ class TimelineView(context: Context) : View(context) {
 
     private var clips: JSONArray = JSONArray()
     private var totalMs: Long = 1
+    /** Track count reported by the engine; at least as many rows as clips need. */
+    private var engineTrackCount: Int = 0
 
-    /** Blocks laid out during draw, so a tap can be hit-tested against
-     *  exactly what was drawn rather than a second computation that
-     *  could drift from it. */
+    /** Blocks laid out during draw, so a tap or drag can be hit-tested
+     *  against exactly what was drawn rather than a second computation
+     *  that could drift from it. */
     private val blocks = ArrayList<RectF>()
     private val blockIds = ArrayList<String>()
 
-    /** Called when a block is tapped. */
+    /** Called when a block is tapped (no drag). */
     var onPick: ((String) -> Unit)? = null
+    /** Called when a clip drag ends: (clipId, toMs, toTrack). */
+    var onMove: ((String, Long, Int) -> Unit)? = null
+    /** Called when a media-bin drag drops on a row: (mediaId, startMs, track). */
+    var onDropMedia: ((String, Long, Int) -> Unit)? = null
+
+    /** In-flight clip drag, or null. */
+    private data class ClipDrag(
+        val id: String,
+        val downX: Float,
+        val downY: Float,
+        val grabOffsetMs: Long,
+        val widthPx: Float,
+        var moved: Boolean = false,
+        var x: Float = 0f,
+        var y: Float = 0f,
+    )
+    private var clipDrag: ClipDrag? = null
+
+    /** Preview position while a media-bin drag hovers over the view. */
+    private var dropPoint: PointF? = null
+
+    init {
+        setOnDragListener(this)
+    }
 
     fun setClips(list: JSONArray, durationMs: Long) {
         clips = list
         totalMs = max(1L, durationMs)
+        invalidate()
+    }
+
+    fun setTrackCount(count: Int) {
+        engineTrackCount = count
         invalidate()
     }
 
@@ -79,7 +128,33 @@ class TimelineView(context: Context) : View(context) {
         for (i in 0 until clips.length()) {
             maxTrack = max(maxTrack, clips.getJSONObject(i).optInt("track_index", 0))
         }
-        return maxTrack + 1
+        return maxOf(maxTrack + 1, engineTrackCount, 1)
+    }
+
+    private fun msPerPx(): Float = totalMs.toFloat() / (width.toFloat() - labelWidth).coerceAtLeast(1f)
+
+    private fun snap(ms: Long): Long = max(0L, round(ms.toDouble() / SNAP_MS).toLong() * SNAP_MS)
+
+    private fun msAt(x: Float): Long = ((x - labelWidth) * msPerPx()).coerceAtLeast(0f).toLong()
+
+    private fun rowAt(y: Float): Int {
+        val row = (y / (rowHeight + gap)).toInt()
+        return row.coerceIn(0, trackCount() - 1)
+    }
+
+    private fun findBlock(x: Float, y: Float): Int {
+        for (i in blocks.indices.reversed()) {
+            if (blocks[i].contains(x, y)) return i
+        }
+        return -1
+    }
+
+    private fun clipById(id: String): JSONObject? {
+        for (i in 0 until clips.length()) {
+            val c = clips.optJSONObject(i) ?: continue
+            if (c.optString("id") == id) return c
+        }
+        return null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -124,6 +199,8 @@ class TimelineView(context: Context) : View(context) {
 
                 blockPaint.color = palette[row % palette.size]
                 if (c.optString("id") == selectedId) blockPaint.color = selectedColor
+                // Fade the original block while its ghost follows the finger.
+                blockPaint.alpha = if (c.optString("id") == clipDrag?.id && clipDrag?.moved == true) 90 else 255
                 canvas.drawRoundRect(r, 4f, 4f, blockPaint)
 
                 // Only label when the block is wide enough to read.
@@ -133,7 +210,30 @@ class TimelineView(context: Context) : View(context) {
             }
         }
 
-        if (clips.length() == 0) {
+        // Ghost for an in-flight clip drag.
+        clipDrag?.takeIf { it.moved }?.let { d ->
+            val newStart = snap(msAt(d.x) - d.grabOffsetMs)
+            val top = rowAt(d.y) * (rowHeight + gap) + 2f
+            val left = labelWidth + newStart.toFloat() / msPerPx
+            canvas.drawRoundRect(
+                RectF(left, top, left + d.widthPx, top + rowHeight - 4f),
+                4f, 4f, ghostPaint,
+            )
+        }
+
+        // Ghost for a media-bin drag hovering over a row.
+        dropPoint?.let { p ->
+            val start = snap(msAt(p.x))
+            val top = rowAt(p.y) * (rowHeight + gap) + 2f
+            val left = labelWidth + start.toFloat() / msPerPx
+            val previewW = 3_000f / msPerPx
+            canvas.drawRoundRect(
+                RectF(left, top, left + max(previewW, 8f * resources.displayMetrics.density), top + rowHeight - 4f),
+                4f, 4f, ghostPaint,
+            )
+        }
+
+        if (clips.length() == 0 && clipDrag == null && dropPoint == null) {
             canvas.drawText(
                 context.getString(R.string.tl_empty),
                 labelWidth + 8f,
@@ -152,17 +252,59 @@ class TimelineView(context: Context) : View(context) {
 
     /** Height the view needs, so the layout can reserve it. */
     fun desiredHeight(px: Int): Int {
-        val rows = max(trackCount(), 1)
-        return (rows.toFloat() * (rowHeight + gap)).toInt() + 8
+        return (trackCount().toFloat() * (rowHeight + gap)).toInt() + 8
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action != MotionEvent.ACTION_UP) return true
-        for (i in blocks.indices.reversed()) {
-            if (blocks[i].contains(event.x, event.y)) {
-                performClick()
-                onPick?.invoke(blockIds[i])
-                return true
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                val i = findBlock(event.x, event.y)
+                // Empty space belongs to the enclosing ScrollView so a
+                // tall timeline can still be scrolled vertically.
+                if (i < 0) return false
+                val id = blockIds[i]
+                val rect = blocks[i]
+                val clipStart = clipById(id)?.optLong("start_time_ms") ?: 0L
+                val offset = (msAt(event.x) - clipStart).coerceAtLeast(0L)
+                clipDrag = ClipDrag(
+                    id = id,
+                    downX = event.x,
+                    downY = event.y,
+                    grabOffsetMs = offset,
+                    widthPx = rect.width(),
+                    x = event.x,
+                    y = event.y,
+                )
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val d = clipDrag ?: return true
+                d.x = event.x
+                d.y = event.y
+                if (!d.moved) {
+                    val dx = event.x - d.downX
+                    val dy = event.y - d.downY
+                    if (dx * dx + dy * dy >= touchSlop.toFloat() * touchSlop) {
+                        d.moved = true
+                    }
+                }
+                if (d.moved) invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                val d = clipDrag ?: return true
+                clipDrag = null
+                if (!d.moved) {
+                    performClick()
+                    onPick?.invoke(d.id)
+                } else {
+                    val toMs = snap(msAt(event.x) - d.grabOffsetMs)
+                    val toTrack = rowAt(event.y)
+                    onMove?.invoke(d.id, toMs, toTrack)
+                }
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                clipDrag = null
+                invalidate()
             }
         }
         return true
@@ -171,5 +313,41 @@ class TimelineView(context: Context) : View(context) {
     override fun performClick(): Boolean {
         super.performClick()
         return true
+    }
+
+    /** Accept a drag from the media bin, ignoring any other dragged content. */
+    override fun onDrag(event: DragEvent): Boolean {
+        when (event.action) {
+            DragEvent.ACTION_DRAG_STARTED ->
+                return event.clipDescription?.hasMimeType(DRAG_MIME) == true
+            DragEvent.ACTION_DRAG_ENTERED,
+            DragEvent.ACTION_DRAG_LOCATION -> {
+                dropPoint = PointF(event.x, event.y)
+                invalidate()
+                return true
+            }
+            DragEvent.ACTION_DRAG_EXITED -> {
+                dropPoint = null
+                invalidate()
+                return true
+            }
+            DragEvent.ACTION_DROP -> {
+                val mediaId = event.clipData?.getItemAt(0)?.text?.toString().orEmpty()
+                if (mediaId.isNotEmpty()) {
+                    val startMs = snap(msAt(event.x))
+                    val track = rowAt(event.y)
+                    onDropMedia?.invoke(mediaId, startMs, track)
+                }
+                dropPoint = null
+                invalidate()
+                return true
+            }
+            DragEvent.ACTION_DRAG_ENDED -> {
+                dropPoint = null
+                invalidate()
+                return true
+            }
+        }
+        return false
     }
 }
