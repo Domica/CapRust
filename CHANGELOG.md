@@ -2,6 +2,14 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [0.9.49] - 2026-12-23
+
+### Added
+- **OS drag & drop.** Pull media files or a `.caprust` project straight from the file explorer into the editor window. Dropping media on a timeline lane imports the file into the media bin and inserts a clip at the cursor in a single undoable step (same snap rules as a media-bin drag); dropping elsewhere adds it to the bin only. Dropping a `.caprust` project opens it, with a confirmation dialog when the current project has unsaved changes. A non-interactive overlay highlights the window while files are dragged over it. On Windows the drop cursor position is read directly from the OS because `winit` does not deliver it with the drop event. EN/HR/DE/ES/IT strings added; i18n parity 6/6.
+
+### Notes
+- Version bumped to 0.9.49 across the Rust workspace, both Android modules (`versionCode` 43), README, full_readme, docs landing page and CHANGELOG.
+
 ## [0.9.48] - 2026-12-20
 
 ### Added

@@ -4,6 +4,16 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.49 (2026-12-23)
+
+- OS drag & drop from the file explorer — DONE. Media dropped onto a
+  timeline lane imports into the bin and inserts a clip at the cursor in
+  one undo step; dropping a `.caprust` project opens it with an unsaved
+  changes guard. On Windows the cursor position is read via GetCursorPos
+  because winit drops the IDropTarget coordinates.
+
+---
+
 ## Implemented in 0.9.48 (2026-12-20)
 
 - UI modernisation phases 1-3 — DONE. Surface helpers, shared motion with
