@@ -316,7 +316,7 @@ class TimelineView(context: Context) : View(context), View.OnDragListener {
     }
 
     /** Accept a drag from the media bin, ignoring any other dragged content. */
-    override fun onDrag(event: DragEvent): Boolean {
+    override fun onDrag(v: View, event: DragEvent): Boolean {
         when (event.action) {
             DragEvent.ACTION_DRAG_STARTED ->
                 return event.clipDescription?.hasMimeType(DRAG_MIME) == true
