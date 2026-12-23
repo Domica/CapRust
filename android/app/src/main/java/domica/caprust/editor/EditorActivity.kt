@@ -87,9 +87,36 @@ class EditorActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A rotation (or any config change) must not throw the user back
+        // to the Home screen. Restore which screen they were on, and let
+        // onConfigurationChanged rebuild it for the new orientation while
+        // keeping the same daemon and socket alive.
+        if (savedInstanceState != null) {
+            current = try {
+                Screen.valueOf(
+                    savedInstanceState.getString("screen", Screen.Home.name),
+                )
+            } catch (e: IllegalArgumentException) {
+                Screen.Home
+            }
+        }
         client = Client(this)
         daemon = Daemon(this)
         startEngine()
+        show(current)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("screen", current.name)
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The manifest declares orientation|screenSize so the activity is
+        // not recreated on rotation: rebuild the current screen for the
+        // new dimensions, keeping the engine, client and screen state.
+        previewTicker.removeCallbacks(previewRunnable)
         show(current)
     }
 
