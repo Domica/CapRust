@@ -1095,6 +1095,26 @@ class EditorActivity : Activity() {
             )
         }
 
+        // Extend or shorten the clip (undoable). Useful when a file's
+        // duration could not be probed and the clip landed at the default.
+        fun changeDuration(deltaMs: Long) {
+            val next = (durMs + deltaMs).coerceAtLeast(1000L)
+            engineCall("set_clip_duration", JSONObject().put("clip_id", clipId).put("duration_ms", next)) {
+                refresh()
+            }
+            sheet?.dismiss()
+        }
+        val durationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        durationRow.addView(
+            button(R.string.editor_duration_minus) { changeDuration(-1000L) },
+            LinearLayout.LayoutParams(0, dp(44), 1f),
+        )
+        durationRow.addView(
+            button(R.string.editor_duration_plus) { changeDuration(1000L) },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), 0, 0, 0) },
+        )
+        root.addView(durationRow)
+
         // Split at the midpoint.
         actionRow(R.string.editor_split) {
             engineCall("split_clip", JSONObject().put("clip_id", clipId).put("at_ms", durMs / 2L)) { refresh() }

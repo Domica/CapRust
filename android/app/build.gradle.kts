@@ -82,6 +82,8 @@ fun engineBinary(target: String) =
 
 fun ffmpegBinary(abi: String) = rootProject.file("../android/ffmpeg/$abi/ffmpeg")
 
+fun ffprobeBinary(abi: String) = rootProject.file("../android/ffmpeg/$abi/ffprobe")
+
 val copyEngineArm64 by tasks.registering(Copy::class) {
     from(engineBinary(arm64Target))
     into(File(jniLibs, "arm64-v8a"))
@@ -141,9 +143,42 @@ val copyFfmpegX86 by tasks.registering(Copy::class) {
     onlyIf { ffmpegBinary("x86").exists() }
 }
 
+// ffprobe is as essential as ffmpeg: the daemon probes every imported
+// file with it to learn its duration. Without libffprobe.so in the APK the
+// daemon's --ffprobe path points at a missing file, every probe fails, and
+// every clip added to the timeline stays 0 ms (nothing can play).
+val copyFfprobeArm64 by tasks.registering(Copy::class) {
+    from(ffprobeBinary("arm64-v8a"))
+    into(File(jniLibs, "arm64-v8a"))
+    rename { "libffprobe.so" }
+    onlyIf { ffprobeBinary("arm64-v8a").exists() }
+}
+
+val copyFfprobeArmV7 by tasks.registering(Copy::class) {
+    from(ffprobeBinary("armeabi-v7a"))
+    into(File(jniLibs, "armeabi-v7a"))
+    rename { "libffprobe.so" }
+    onlyIf { ffprobeBinary("armeabi-v7a").exists() }
+}
+
+val copyFfprobeX64 by tasks.registering(Copy::class) {
+    from(ffprobeBinary("x86_64"))
+    into(File(jniLibs, "x86_64"))
+    rename { "libffprobe.so" }
+    onlyIf { ffprobeBinary("x86_64").exists() }
+}
+
+val copyFfprobeX86 by tasks.registering(Copy::class) {
+    from(ffprobeBinary("x86"))
+    into(File(jniLibs, "x86"))
+    rename { "libffprobe.so" }
+    onlyIf { ffprobeBinary("x86").exists() }
+}
+
 tasks.named("preBuild") {
     dependsOn(
         copyEngineArm64, copyEngineArmV7, copyEngineX64, copyEngineX86,
         copyFfmpegArm64, copyFfmpegArmV7, copyFfmpegX64, copyFfmpegX86,
+        copyFfprobeArm64, copyFfprobeArmV7, copyFfprobeX64, copyFfprobeX86,
     )
 }

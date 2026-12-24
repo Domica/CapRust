@@ -570,8 +570,37 @@ impl Daemon {
             .map(|m| (m.id, m.path.clone()))
             .collect();
         for (id, path) in pending {
-            let probe = caprust_media_io::ffprobe::probe(&self.paths.ffprobe, Path::new(&path));
-            let Ok(probe) = probe else { continue };
+            let mut probe = caprust_media_io::ffprobe::probe(&self.paths.ffprobe, Path::new(&path));
+            // ffprobe can fail to spawn (a missing libffprobe.so in an older
+            // APK) or return no duration for a container whose length only
+            // the demuxer knows. ffmpeg -i prints `Duration: HH:MM:SS.xx`
+            // without decoding, so fall back to it rather than leaving the
+            // clip at 0 ms -- a 0 ms clip makes total_duration_sec 0 and the
+            // preview produces nothing.
+            let duration_ms = match &probe {
+                Ok(p) if p.duration_ms > 0 => p.duration_ms,
+                _ => caprust_media_io::ffprobe::probe_duration_via_ffmpeg(
+                    &self.paths.ffmpeg,
+                    Path::new(&path),
+                )
+                .unwrap_or(0),
+            };
+            let probe = match &mut probe {
+                Ok(p) => {
+                    p.duration_ms = duration_ms;
+                    Some(p.clone())
+                }
+                Err(_) if duration_ms > 0 => Some(caprust_media_io::ffprobe::MediaProbe {
+                    duration_ms,
+                    width: None,
+                    height: None,
+                    fps: None,
+                    has_video: false,
+                    has_audio: true,
+                }),
+                Err(_) => None,
+            };
+            let Some(probe) = probe else { continue };
             if let Some(item) = self
                 .project
                 .media_mut()
@@ -600,10 +629,10 @@ impl Daemon {
                 for cid in target_ids {
                     self.project.modify_clip_by_id(cid, |c| {
                         let was_placeholder = c.source_duration_ms == 0;
-                        if c.source_duration_ms < probe.duration_ms {
-                            c.source_duration_ms = probe.duration_ms;
-                        }
-                        if was_placeholder && c.duration_ms < probe.duration_ms {
+                        c.source_duration_ms = c.source_duration_ms.max(probe.duration_ms);
+                        if was_placeholder {
+                            // Replace the 3 s placeholder with the exact probe
+                            // length, even when the source is shorter than 3 s.
                             c.duration_ms = probe.duration_ms;
                         }
                     });

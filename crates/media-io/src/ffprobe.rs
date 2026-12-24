@@ -102,6 +102,44 @@ pub fn probe(ffprobe: &Path, input: &Path) -> Result<MediaProbe> {
     })
 }
 
+/// Parse the `Duration: HH:MM:SS.xx` line that `ffmpeg -i <file>` prints
+/// to stderr, returning milliseconds.
+///
+/// Used as a fallback when ffprobe is missing or reports no duration: on
+/// Android the daemon's `--ffprobe` can fail to spawn (or a container may
+/// omit stream/format duration), but `ffmpeg -i` still prints the duration
+/// from the demuxer without decoding a single frame. ffmpeg exits with
+/// status 1 ("At least one output file must be specified"), so the exit
+/// status is intentionally ignored and only the line is parsed.
+pub fn parse_ffmpeg_duration(stderr: &str) -> Option<u64> {
+    let after = stderr
+        .lines()
+        .find_map(|line| line.split_once("Duration:").map(|(_, rest)| rest.trim()))?;
+    let clock = after.split([',', ' ']).next()?;
+    let mut parts = clock.split(':');
+    let h: f64 = parts.next()?.parse().ok()?;
+    let m: f64 = parts.next()?.parse().ok()?;
+    let s: f64 = parts.next()?.parse().ok()?;
+    let secs = h * 3600.0 + m * 60.0 + s;
+    if secs.is_finite() && secs > 0.0 {
+        Some((secs * 1000.0).round() as u64)
+    } else {
+        None
+    }
+}
+
+/// Ask ffmpeg itself for a file's duration. Fast (no decoding), and works
+/// even when ffprobe is unavailable. Returns None if ffmpeg cannot run or
+/// no duration line appears.
+pub fn probe_duration_via_ffmpeg(ffmpeg: &Path, input: &Path) -> Option<u64> {
+    let output = crate::silent_cmd::silent_command(ffmpeg)
+        .args(["-hide_banner", "-protocol_whitelist", "file", "-i"])
+        .arg(input)
+        .output()
+        .ok()?;
+    parse_ffmpeg_duration(&String::from_utf8_lossy(&output.stderr))
+}
+
 /// Parse "30000/1001" or "30" into f64.
 fn parse_fraction(s: &str) -> Option<f64> {
     if let Some((num, den)) = s.split_once('/') {
@@ -125,5 +163,16 @@ mod tests {
         assert_eq!(parse_fraction("30000/1001"), Some(29.97002997002997));
         assert_eq!(parse_fraction("30"), Some(30.0));
         assert_eq!(parse_fraction("0/0"), None);
+    }
+
+    #[test]
+    fn parse_ffmpeg_duration_reads_the_stderr_line() {
+        let stderr = "ffmpeg version 7.1\n  Duration: 00:00:03.45, start: 0.000000, bitrate: 100 kb/s\n  Stream #0:0: Video: h264\nAt least one output file must be specified\n";
+        assert_eq!(parse_ffmpeg_duration(stderr), Some(3450));
+        assert_eq!(parse_ffmpeg_duration("ffmpeg version 7.1\n"), None);
+        assert_eq!(
+            parse_ffmpeg_duration("  Duration: 01:02:03.50, start: 0.0\n"),
+            Some(3_723_500)
+        );
     }
 }

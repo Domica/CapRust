@@ -130,9 +130,15 @@ impl Client {
 
 /// Start the daemon on a free port. Returns the port and the token.
 fn start(dir: &Path) -> (u16, String) {
+    start_with_probes(dir, PathBuf::from("ffmpeg"), PathBuf::from("ffprobe"))
+}
+
+/// Start the daemon with explicit ffmpeg/ffprobe paths, so a test can
+/// simulate a missing libffprobe.so (as shipped in an older APK).
+fn start_with_probes(dir: &Path, ffmpeg: PathBuf, ffprobe: PathBuf) -> (u16, String) {
     let paths = Paths {
-        ffmpeg: PathBuf::from("ffmpeg"),
-        ffprobe: PathBuf::from("ffprobe"),
+        ffmpeg,
+        ffprobe,
         models_dir: dir.join("models"),
         work_dir: dir.join("work"),
     };
@@ -584,5 +590,48 @@ fn play_streams_jpeg_frames_over_the_binary_socket() {
     assert!(
         videos >= 3,
         "expected at least 3 streamed JPEG frames, got {videos}"
+    );
+}
+
+/// An APK that forgot to ship libffprobe.so has a daemon whose --ffprobe
+/// path points at a missing file. Importing and adding a clip must still
+/// give the clip a real, non-zero duration via the ffmpeg fallback, so the
+/// timeline can play instead of sitting at 0 s.
+#[test]
+fn a_missing_ffprobe_still_gives_imported_clips_a_real_duration() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("missing-ffprobe");
+    let clip = sample_video(&dir);
+    let (port, token) = start_with_probes(
+        &dir,
+        PathBuf::from("ffmpeg"),
+        dir.join("no-such-libffprobe.so"),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let mut c = Client::connect(port, &token);
+
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media
+        .get("media_id")
+        .and_then(|i| i.as_str())
+        .expect("the media has an id");
+    c.result(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 0, "start_ms": 0}),
+    );
+
+    let clips = c.result_json("list_clips", json!({}));
+    let clips: Vec<Value> = serde_json::from_value(clips).unwrap_or_default();
+    assert_eq!(clips.len(), 1, "one clip: {clips:?}");
+    let dur = clips[0]
+        .get("duration_ms")
+        .and_then(|d| d.as_u64())
+        .unwrap_or(0);
+    assert_eq!(
+        dur, 2000,
+        "the ffmpeg fallback probed the 2 s clip: {clips:?}"
     );
 }

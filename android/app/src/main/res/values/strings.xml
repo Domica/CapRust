@@ -57,6 +57,8 @@
     <string name="editor_redo">Redo</string>
     <string name="editor_save">Save</string>
     <string name="editor_split">Split at midpoint</string>
+    <string name="editor_duration_plus">Length +1s</string>
+    <string name="editor_duration_minus">Length −1s</string>
     <string name="editor_trans_in">Transition in</string>
     <string name="editor_trans_out">Transition out</string>
     <string name="editor_effects">Effects</string>

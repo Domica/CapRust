@@ -107,7 +107,7 @@ A modern video editor focused on **short-form social content**. Built from scrat
 | Speed ramps with easing | Yes - 0.1x-10x, ease + range |
 | Auto-ducking | Yes - sidechaincompress |
 | CLAP plugin hosting | Yes - master chain, undoable, local |
-| MCP server for AI clients | Yes - 28 tools, JSON-RPC over stdio |
+| MCP server for AI clients | Yes - 29 tools, JSON-RPC over stdio |
 | Settings sync (cloud folder) | Yes - Drive, OneDrive, Dropbox, Box, iCloud, Syncthing |
 | Update checker | Yes - GitHub Releases, opt-out |
 | Hardware encoding | Yes (NVENC + AMF, probed at runtime) |
@@ -199,9 +199,9 @@ A modern video editor focused on **short-form social content**. Built from scrat
 
 ### MCP server
 - **Standalone binary** - `caprust-mcp.exe`, line-delimited JSON-RPC 2.0 on stdio
-- **28 tools** - read-only inspection plus mutating operations, all going through `UndoStack` (incl. `new_project`)
+- **29 tools** - read-only inspection plus mutating operations, all going through `UndoStack` (incl. `new_project`)
 - **Read-only:** `get_project_summary`, `list_tracks`, `list_clips`, `list_media`
-- **Mutating:** `add_media`, `add_clip_to_timeline`, `move_clip`, `split_clip`, `set_transition`, `set_clip_volume`, `set_clip_speed`, `set_clip_fade`, `undo`, `redo`, `save_project`
+- **Mutating:** `add_media`, `add_clip_to_timeline`, `move_clip`, `split_clip`, `set_transition`, `set_clip_volume`, `set_clip_speed`, `set_clip_fade`, `set_clip_duration`, `undo`, `redo`, `save_project`
 - **No tokio, no rmcp** - 200-line hand-rolled dispatch
 - **Claude Desktop** config template in `docs/mcp.md`
 

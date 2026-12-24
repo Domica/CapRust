@@ -161,6 +161,20 @@ pub fn definitions() -> Vec<Value> {
             }
         }),
         json!({
+            "name": "set_clip_duration",
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
+            "description": "Set a clip's duration in ms (extend or shorten it). Undoable.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "clip_id":     { "type": "string" },
+                    "duration_ms": { "type": "integer", "minimum": 1 }
+                },
+                "required": ["clip_id", "duration_ms"],
+                "additionalProperties": false
+            }
+        }),
+        json!({
             "name": "add_clip_to_timeline",
             "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false },
             "description": "Insert a clip from the media library onto a track at a given time.",
@@ -380,6 +394,7 @@ fn annotations_for(name: &str) -> (bool, bool, bool) {
         | "set_clip_volume"
         | "set_clip_speed"
         | "set_clip_fade"
+        | "set_clip_duration"
         | "add_clip_to_timeline"
         | "apply_preset"
         | "undo"
@@ -433,6 +448,7 @@ pub fn call<'a, 's>(
         "set_clip_volume" => set_clip_volume(args, project, undo),
         "set_clip_speed" => set_clip_speed(args, project, undo),
         "set_clip_fade" => set_clip_fade(args, project, undo),
+        "set_clip_duration" => set_clip_duration(args, project, undo),
         "add_clip_to_timeline" => add_clip_to_timeline(args, project, undo),
         "apply_preset" => apply_preset(args, project, undo),
         "remove_effect" => remove_effect(args, project, undo),
@@ -1093,6 +1109,25 @@ fn set_clip_fade(args: &Value, project: &mut ProjectState, undo: &mut UndoStack)
     Ok(json!({ "ok": true }).to_string())
 }
 
+fn set_clip_duration(
+    args: &Value,
+    project: &mut ProjectState,
+    undo: &mut UndoStack,
+) -> Result<String> {
+    let clip_id = parse_uuid(args, "clip_id")?;
+    let duration_ms = args
+        .get("duration_ms")
+        .and_then(Value::as_u64)
+        .context("missing or non-integer `duration_ms`")?;
+    if duration_ms == 0 {
+        bail!("duration_ms must be at least 1");
+    }
+    clip_exists(project, clip_id)?;
+    let cmd = SetClipCommand::new(clip_id).duration_ms(duration_ms);
+    undo.execute(Box::new(cmd), project)?;
+    Ok(json!({ "ok": true, "duration_ms": duration_ms }).to_string())
+}
+
 fn add_clip_to_timeline(
     args: &Value,
     project: &mut ProjectState,
@@ -1122,20 +1157,23 @@ fn add_clip_to_timeline(
     let path = media.path.clone();
     let kind = media.kind;
     let media_id = media.id;
-    // ffprobe reports no duration for stills, so a freshly picked photo
-    // has media.duration_ms == 0. A 0 ms clip makes total_duration_sec 0
-    // and the preview renders no frame ("frame file missing", os error 2).
-    // Seed stills with the same 3 s default the desktop's OS-drop path uses.
-    let dur = match kind {
-        MediaKind::Image if media.duration_ms == 0 => 3_000,
-        _ => media.duration_ms,
-    };
+    // A freshly imported file can have media.duration_ms == 0 (stills never
+    // report a duration, and on Android a probe can fail to run). A 0 ms clip
+    // makes total_duration_sec 0, so the preview renders nothing and there is
+    // no frame to play. Seed any unprobed media with the same 3 s default the
+    // desktop's OS-drop path uses, and leave source_duration_ms = 0 so the
+    // probe can replace the placeholder with the real length when it lands.
+    let unprobed = media.duration_ms == 0;
+    let dur = if unprobed { 3_000 } else { media.duration_ms };
 
     let mut clip = match kind {
         MediaKind::Video => Clip::new_video(&path, track_index, start_ms, dur),
         MediaKind::Audio => Clip::new_audio(&path, track_index, start_ms, dur),
         MediaKind::Image => Clip::new_image(&path, track_index, start_ms, dur),
     };
+    if unprobed {
+        clip.source_duration_ms = 0;
+    }
     // The clip has to know which media it came from. The render graph
     // asks the media item whether the file has an audio stream, and a
     // clip that does not say leaves it guessing: a video without
@@ -1363,6 +1401,7 @@ mod tests {
                 "redo",
                 "remove_effect",
                 "save_project",
+                "set_clip_duration",
                 "set_clip_fade",
                 "set_clip_speed",
                 "set_clip_volume",
@@ -1435,6 +1474,7 @@ mod tests {
             "set_clip_volume",
             "set_clip_speed",
             "set_clip_fade",
+            "set_clip_duration",
             "add_clip_to_timeline",
             "apply_preset",
             "undo",
@@ -1531,6 +1571,38 @@ mod tests {
 
         u.undo(&mut p).unwrap();
         assert_eq!(p.clips()[0].start_time_ms, 0);
+    }
+
+    #[test]
+    fn set_clip_duration_extends_and_undo_restores() {
+        let (mut p, id) = project_with_one_clip();
+        let mut u = UndoStack::new();
+        let before = p.clips()[0].duration_ms;
+
+        let out = set_clip_duration(
+            &json!({ "clip_id": id, "duration_ms": before + 2000 }),
+            &mut p,
+            &mut u,
+        )
+        .unwrap();
+        assert_eq!(p.clips()[0].duration_ms, before + 2000);
+        assert_eq!(
+            serde_json::from_str::<Value>(&out).unwrap()["duration_ms"],
+            before + 2000
+        );
+
+        u.undo(&mut p).unwrap();
+        assert_eq!(p.clips()[0].duration_ms, before);
+    }
+
+    #[test]
+    fn set_clip_duration_rejects_zero() {
+        let (mut p, id) = project_with_one_clip();
+        let mut u = UndoStack::new();
+        assert!(
+            set_clip_duration(&json!({ "clip_id": id, "duration_ms": 0 }), &mut p, &mut u,)
+                .is_err()
+        );
     }
 
     #[test]
