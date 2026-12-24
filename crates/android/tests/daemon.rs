@@ -635,3 +635,120 @@ fn a_missing_ffprobe_still_gives_imported_clips_a_real_duration() {
         "the ffmpeg fallback probed the 2 s clip: {clips:?}"
     );
 }
+
+/// After the first play reaches the end of the timeline, pressing play
+/// again must restart from 0 and stream fresh frames. Two things break
+/// replay if either is missing: the transport leaving the playhead at or
+/// past the end (so ffmpeg starts past the last frame and emits nothing),
+/// and the old stream writer stealing the new client's first packets.
+#[test]
+fn replay_after_the_first_play_streams_fresh_frames() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("replay");
+    let clip = sample_video(&dir);
+    let bin = env!("CARGO_BIN_EXE_caprust-androidd");
+    let mut child = std::process::Command::new(bin)
+        .args([
+            "--ffmpeg",
+            "ffmpeg",
+            "--ffprobe",
+            "ffprobe",
+            "--models",
+            dir.join("models").to_string_lossy().as_ref(),
+            "--work",
+            dir.join("work").to_string_lossy().as_ref(),
+            "--project",
+            dir.join("project.caprust").to_string_lossy().as_ref(),
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("the daemon binary runs");
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .expect("the daemon prints its startup line");
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(
+        parts.len(),
+        3,
+        "startup line is 'port token stream_port': {line:?}"
+    );
+    let port: u16 = parts[0].parse().unwrap();
+    let token = parts[1];
+    let stream_port: u16 = parts[2].parse().unwrap();
+
+    let mut c = Client::connect(port, token);
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media.get("media_id").and_then(|i| i.as_str()).unwrap();
+    c.result(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 0, "start_ms": 0}),
+    );
+
+    // Read framed packets until the stream ends or we have enough frames.
+    fn drain(sock: TcpStream, stop_after: usize, stop_at_end: bool) -> (usize, bool) {
+        let mut reader = BufReader::new(sock);
+        let mut videos = 0;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while std::time::Instant::now() < deadline {
+            let mut head = [0u8; 5];
+            if reader.read_exact(&mut head).is_err() {
+                break;
+            }
+            let kind = head[0];
+            let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+            let mut payload = vec![0u8; len];
+            if reader.read_exact(&mut payload).is_err() {
+                break;
+            }
+            match kind {
+                1 => {
+                    assert_eq!(&payload[0..2], &[0xFF, 0xD8], "video packet is a JPEG");
+                    videos += 1;
+                }
+                3 => return (videos, true),
+                _ => {}
+            }
+            if !stop_at_end && videos >= stop_after {
+                return (videos, false);
+            }
+        }
+        (videos, false)
+    }
+
+    // First play: connect, play, drain through the end of the stream.
+    let stream1 =
+        TcpStream::connect(("127.0.0.1", stream_port)).expect("stream socket is listening");
+    c.result_json("preview_transport", json!({"action": "play"}));
+    let (first, ended) = drain(stream1, usize::MAX, true);
+    assert!(
+        first >= 3 && ended,
+        "first play streamed {first} frames, ended={ended}"
+    );
+    c.result_json("preview_transport", json!({"action": "pause"}));
+
+    // Put the playhead past the end of the 2 s timeline, the way a real
+    // pause after a full play leaves it (and a bit beyond, as audio pacing
+    // can overshoot). A fresh play must wrap back to 0.
+    c.result_json(
+        "preview_transport",
+        json!({"action": "seek", "at_ms": 5000}),
+    );
+
+    // Replay: a brand-new client socket, just like StreamPreview stop/start.
+    let stream2 =
+        TcpStream::connect(("127.0.0.1", stream_port)).expect("stream socket accepts replay");
+    c.result_json("preview_transport", json!({"action": "play"}));
+    let (second, _) = drain(stream2, 3, false);
+    c.result_json("preview_transport", json!({"action": "pause"}));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        second >= 3,
+        "replay after the first play must stream fresh frames, got {second}"
+    );
+}

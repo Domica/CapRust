@@ -90,6 +90,13 @@ class EditorActivity : Activity() {
     private var streamPreview: StreamPreview? = null
     /** Whether the streaming preview is currently active. */
     private var isPlaying: Boolean = false
+    /** Only re-render the paused still frame when the project changed.
+     *  Polling preview_frame every 400 ms used to spawn a fresh ffmpeg on
+     *  the same serial Client.io executor, so a clip tap had to wait behind
+     *  seconds of frame rendering before its list_assets call could run. */
+    private var previewDirty: Boolean = true
+    /** Static preset ids from list_assets, cached once per editor session. */
+    private var assetsCache: JSONObject? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -805,8 +812,12 @@ class EditorActivity : Activity() {
         override fun run() {
             // While playing, the binary stream drives the preview; polling
             // preview_frame here would spawn a competing ffmpeg and advance
-            // the playhead a second time.
-            if (!isPlaying) renderPreview()
+            // the playhead a second time. While paused, only re-render when
+            // the project actually changed so Client.io stays free for taps.
+            if (!isPlaying && previewDirty) {
+                previewDirty = false
+                renderPreview()
+            }
             previewTicker.postDelayed(this, 400)
         }
     }
@@ -840,6 +851,7 @@ class EditorActivity : Activity() {
 
     /** Ask the engine what is on the timeline and redraw the map. */
     private fun refresh() {
+        previewDirty = true
         client.call("list_tracks") { ok, text ->
             runOnUiThread {
                 if (!ok) return@runOnUiThread
@@ -1026,6 +1038,13 @@ class EditorActivity : Activity() {
     /** Open the action sheet for a clip: split, transitions, effects, volume, speed, fade. */
     private fun showClipSheet(clipId: String) {
         val clip = findClip(clipId) ?: return
+        // Preset ids never change during a session: fetch them once and show
+        // the sheet straight away on every later tap, with no round-trip.
+        val cached = assetsCache
+        if (cached != null) {
+            buildSheet(clipId, clip, cached)
+            return
+        }
         client.call("list_assets") { ok, text ->
             runOnUiThread {
                 if (!ok) {
@@ -1033,6 +1052,7 @@ class EditorActivity : Activity() {
                     return@runOnUiThread
                 }
                 val assets = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+                assetsCache = assets
                 buildSheet(clipId, clip, assets)
             }
         }
@@ -1122,45 +1142,51 @@ class EditorActivity : Activity() {
         }
 
         // One scrollable row of presets per category; "Clear" sends "none".
+        // These four rows contain ~180 Buttons in total; inflating them all
+        // before showing the dialog made the popup take seconds to appear.
+        // Defer each row to a later frame so the sheet opens immediately.
+        val deferredRows = ArrayList<() -> Unit>()
         fun presetRow(label: Int, ids: JSONArray?, onPick: (String) -> Unit) {
-            root.addView(
-                TextView(this).apply {
-                    text = getString(label)
-                    textSize = 13f
-                    setTextColor(0xFF9AA0A6.toInt())
-                    setPadding(0, dp(10), 0, dp(4))
-                },
-            )
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            if (ids != null) {
-                for (i in 0 until ids.length()) {
-                    val id = ids.optString(i)
-                    row.addView(
-                        Button(this).apply {
-                            text = id
-                            textSize = 12f
-                            setAllCaps(false)
-                            setPadding(dp(10), 0, dp(10), 0)
-                            setOnClickListener { onPick(id) }
-                        },
-                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply {
-                            setMargins(0, 0, dp(6), 0)
-                        },
-                    )
+            deferredRows.add {
+                root.addView(
+                    TextView(this).apply {
+                        text = getString(label)
+                        textSize = 13f
+                        setTextColor(0xFF9AA0A6.toInt())
+                        setPadding(0, dp(10), 0, dp(4))
+                    },
+                )
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                if (ids != null) {
+                    for (i in 0 until ids.length()) {
+                        val id = ids.optString(i)
+                        row.addView(
+                            Button(this).apply {
+                                text = id
+                                textSize = 12f
+                                setAllCaps(false)
+                                setPadding(dp(10), 0, dp(10), 0)
+                                setOnClickListener { onPick(id) }
+                            },
+                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply {
+                                setMargins(0, 0, dp(6), 0)
+                            },
+                        )
+                    }
                 }
+                row.addView(
+                    Button(this).apply {
+                        text = getString(R.string.editor_clear)
+                        textSize = 12f
+                        setAllCaps(false)
+                        setOnClickListener { onPick("none") }
+                    },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)),
+                )
+                val hs = HorizontalScrollView(this)
+                hs.addView(row)
+                root.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
             }
-            row.addView(
-                Button(this).apply {
-                    text = getString(R.string.editor_clear)
-                    textSize = 12f
-                    setAllCaps(false)
-                    setOnClickListener { onPick("none") }
-                },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)),
-            )
-            val hs = HorizontalScrollView(this)
-            hs.addView(row)
-            root.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         }
         presetRow(R.string.editor_trans_in, assets.optJSONArray("transitions")) { id ->
             engineCall("set_transition", JSONObject().put("clip_id", clipId).put("edge", "in").put("transition_id", id)) { refresh() }
@@ -1241,6 +1267,14 @@ class EditorActivity : Activity() {
         d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         sheet = d
         d.show()
+        // Populate the preset rows one per frame after the dialog is on
+        // screen, so the tap feels instant and the main thread never stalls.
+        fun addNext(i: Int) {
+            if (i >= deferredRows.size || d !== sheet) return
+            deferredRows[i]()
+            root.post { addNext(i + 1) }
+        }
+        root.post { addNext(0) }
     }
 
     /** Pick a file, copy it where the engine can read it, and import it. */

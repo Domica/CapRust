@@ -66,6 +66,10 @@ pub struct PhoneSession {
     pub playing: bool,
     /// Wall-clock anchor for advancing [playhead_ms] while playing.
     pub last_tick: Option<std::time::Instant>,
+    /// Length of the timeline, refreshed from the project on every call.
+    /// Used so pressing play at the end of the timeline restarts at 0
+    /// instead of spawning a renderer past the last frame (no output).
+    pub total_duration_ms: u64,
     /// The export that was asked for, and where it goes.
     pub pending_export: Option<PathBuf>,
     /// The export that is running.
@@ -90,6 +94,7 @@ impl PhoneSession {
             playhead_ms: 0,
             playing: false,
             last_tick: None,
+            total_duration_ms: 0,
             pending_export: None,
             export_rx: None,
             export_progress: None,
@@ -136,8 +141,19 @@ impl SessionControl for PhoneSession {
     /// and seek honest without a second thread in the daemon.
     fn preview_transport(&mut self, action: &str, at_ms: Option<u64>) -> Result<bool, String> {
         let now = std::time::Instant::now();
+        // Starting playback when the playhead is at or past the end of the
+        // timeline (e.g. pressing play again after the first play finished)
+        // would spawn ffmpeg at a timestamp with no frames. That emits
+        // PACKET_END immediately, so the app looks like it can never replay.
+        // Wrap to the beginning, the same rule render_preview() uses.
+        let mut start_from_zero = || {
+            if self.total_duration_ms > 0 && self.playhead_ms >= self.total_duration_ms {
+                self.playhead_ms = 0;
+            }
+        };
         match action {
             "play" => {
+                start_from_zero();
                 self.playing = true;
                 self.last_tick = Some(now);
             }
@@ -152,6 +168,7 @@ impl SessionControl for PhoneSession {
                     self.playing = false;
                     self.last_tick = None;
                 } else {
+                    start_from_zero();
                     self.playing = true;
                     self.last_tick = Some(now);
                 }
@@ -540,6 +557,7 @@ impl Daemon {
             .map(|c| c.start_time_ms.saturating_add(c.duration_ms))
             .max()
             .unwrap_or(0);
+        self.session.total_duration_ms = total_ms;
         let at = if total_ms > 0 && at >= total_ms {
             self.session.playhead_ms = 0;
             self.session.last_tick = Some(std::time::Instant::now());
@@ -645,6 +663,16 @@ impl Daemon {
     /// export, keep the progress fresh.
     fn run_pending(&mut self) {
         self.probe_new_media();
+        // Keep the timeline length current for the transport's end-of-timeline
+        // wrap. Clips added or resized in the tool calls just before this run
+        // are already in self.project by the time we get here.
+        self.session.total_duration_ms = self
+            .project
+            .clips()
+            .iter()
+            .map(|c| c.start_time_ms.saturating_add(c.duration_ms))
+            .max()
+            .unwrap_or(0);
 
         if let Some(destination) = self.session.pending_export.take() {
             let (w, h) = self.project.project_dimensions();

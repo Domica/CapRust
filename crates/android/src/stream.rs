@@ -45,6 +45,11 @@ pub struct StreamBridge {
     active: Mutex<Option<ActiveStream>>,
     changed: Condvar,
     generation: AtomicU64,
+    /// The newest client connection wins. Every `StreamPreview` reconnect
+    /// (play after pause, replay after the end) opens a new socket; the old
+    /// writer thread must retire instead of competing for the same
+    /// `Receiver` and stealing the new client's first frames.
+    client_generation: AtomicU64,
 }
 
 impl StreamBridge {
@@ -53,6 +58,7 @@ impl StreamBridge {
             active: Mutex::new(None),
             changed: Condvar::new(),
             generation: AtomicU64::new(0),
+            client_generation: AtomicU64::new(0),
         }
     }
 
@@ -68,8 +74,13 @@ impl StreamBridge {
             for client in listener.incoming() {
                 match client {
                     Ok(sock) => {
+                        let client_gen =
+                            bridge.client_generation.fetch_add(1, Ordering::SeqCst) + 1;
+                        // Wake any stale writer so it retires instead of
+                        // draining the next stream through its dead socket.
+                        bridge.changed.notify_all();
                         let b = Arc::clone(&bridge);
-                        std::thread::spawn(move || b.serve_client(sock));
+                        std::thread::spawn(move || b.serve_client(sock, client_gen));
                     }
                     Err(e) => tracing::warn!("stream accept failed: {e}"),
                 }
@@ -103,13 +114,17 @@ impl StreamBridge {
         self.active.lock().unwrap().is_some()
     }
 
-    fn serve_client(&self, mut sock: TcpStream) {
+    fn serve_client(&self, mut sock: TcpStream, client_gen: u64) {
         let mut last_gen = 0u64;
         loop {
-            // Wait until a stream newer than the last one we drained exists.
+            // Wait until a stream newer than the last one we drained exists,
+            // or a newer client has taken over our socket.
             let gen = {
                 let mut guard = self.active.lock().unwrap();
                 loop {
+                    if client_gen != self.client_generation.load(Ordering::SeqCst) {
+                        return;
+                    }
                     if let Some(st) = guard.as_ref() {
                         if st.generation != last_gen {
                             break st.generation;
@@ -124,6 +139,9 @@ impl StreamBridge {
             // goes away. Polling try_recv under the lock keeps the lock hold
             // tiny and lets publish()/clear() take effect promptly.
             loop {
+                if client_gen != self.client_generation.load(Ordering::SeqCst) {
+                    return;
+                }
                 if self.generation.load(Ordering::SeqCst) != gen {
                     break;
                 }
