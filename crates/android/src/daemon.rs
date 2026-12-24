@@ -166,7 +166,21 @@ impl SessionControl for PhoneSession {
     }
 
     fn preview_status(&self) -> Option<(bool, u64)> {
-        Some((self.playing, self.playhead_ms))
+        // While the streaming preview plays, no preview_frame ticks call
+        // advance(), so report the live wall-clock position here. Relative
+        // seeks (seek_back/seek_fwd) compute their target from this value,
+        // and the paused still frame after a pause uses the last advance().
+        let at = if self.playing {
+            self.last_tick
+                .map(|t| {
+                    self.playhead_ms
+                        .saturating_add(t.elapsed().as_millis() as u64)
+                })
+                .unwrap_or(self.playhead_ms)
+        } else {
+            self.playhead_ms
+        };
+        Some((self.playing, at))
     }
 
     fn export_progress(&self) -> Option<f32> {
