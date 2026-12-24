@@ -867,9 +867,13 @@ class EditorActivity : Activity() {
 
     // ---- buttons --------------------------------------------------------
 
-    private fun button(label: Int, onClick: () -> Unit): Button =
+    private fun button(label: String, onClick: () -> Unit): Button = textButton(label, onClick)
+
+    private fun button(label: Int, onClick: () -> Unit): Button = textButton(getString(label), onClick)
+
+    private fun textButton(label: String, onClick: () -> Unit): Button =
         Button(this).apply {
-            setText(label)
+            text = label
             setOnClickListener { onClick() }
         }
 
@@ -1396,6 +1400,14 @@ class EditorActivity : Activity() {
                 },
             )
         }
+        fun cellText(r: LinearLayout, label: String, weight: Float, onClick: () -> Unit) {
+            r.addView(
+                textButton(label, onClick),
+                LinearLayout.LayoutParams(0, dp(40), weight).apply {
+                    setMargins(dp(3), 0, dp(3), 0)
+                },
+            )
+        }
         cell(r1, R.string.editor_split, 1.3f) {
             engineCall("split_clip", JSONObject().put("clip_id", clipId).put("at_ms", durMs / 2L)) { refresh() }
             hidePanel()
@@ -1441,13 +1453,13 @@ class EditorActivity : Activity() {
 
         // Row 3: speed halve / double and a link to the Speed sheet.
         val r3 = row()
-        cell(r3, "${fmtSpeed(speed * 0.5)}x", 1f) {
+        cellText(r3, "${fmtSpeed(speed * 0.5)}x", 1f) {
             engineCall(
                 "set_clip_speed",
                 JSONObject().put("clip_id", clipId).put("speed", (speed * 0.5).coerceAtLeast(0.1)),
             ) { refresh() }
         }
-        cell(r3, "${fmtSpeed(speed * 2.0)}x", 1f) {
+        cellText(r3, "${fmtSpeed(speed * 2.0)}x", 1f) {
             engineCall(
                 "set_clip_speed",
                 JSONObject().put("clip_id", clipId).put("speed", (speed * 2.0).coerceAtMost(100.0)),
