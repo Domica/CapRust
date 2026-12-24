@@ -112,8 +112,17 @@ class StreamPreview(
                         }
                     }
                     2 -> {
-                        // Blocking write paces audio to real time.
-                        ensureAudio().write(buf, 0, len)
+                        // Blocking write paces audio to real time. A write can
+                        // return fewer bytes than requested, so loop until the
+                        // whole frame-aligned chunk is queued; dropping the
+                        // tail would click.
+                        val track = ensureAudio()
+                        var off = 0
+                        while (off < len && running) {
+                            val n = track.write(buf, off, len - off)
+                            if (n <= 0) break
+                            off += n
+                        }
                     }
                     3 -> {
                         main.post {

@@ -69,6 +69,10 @@ class TimelineView(context: Context) : View(context), View.OnDragListener {
         alpha = 140
     }
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    // A tap on a phone has a few pixels of jitter. Only treat a movement as
+    // a clip drag once it clearly exceeds that, so a tap reliably opens the
+    // clip sheet instead of being misread as a drag.
+    private val dragSlop = (touchSlop * 2.5f).toInt().coerceAtLeast(12)
 
     private val rowHeight = 34f * resources.displayMetrics.density
     private val gap = 3f * resources.displayMetrics.density
@@ -262,6 +266,12 @@ class TimelineView(context: Context) : View(context), View.OnDragListener {
                 // Empty space belongs to the enclosing ScrollView so a
                 // tall timeline can still be scrolled vertically.
                 if (i < 0) return false
+                // From here on the gesture is ours: tell the enclosing
+                // ScrollView not to intercept it. Without this, the slightest
+                // finger movement made ScrollView send ACTION_CANCEL and the
+                // tap/drag never reached ACTION_UP, so clicking a clip did
+                // nothing even though it was drawn correctly.
+                parent?.requestDisallowInterceptTouchEvent(true)
                 val id = blockIds[i]
                 val rect = blocks[i]
                 val clipStart = clipById(id)?.optLong("start_time_ms") ?: 0L
@@ -283,13 +293,14 @@ class TimelineView(context: Context) : View(context), View.OnDragListener {
                 if (!d.moved) {
                     val dx = event.x - d.downX
                     val dy = event.y - d.downY
-                    if (dx * dx + dy * dy >= touchSlop.toFloat() * touchSlop) {
+                    if (dx * dx + dy * dy >= dragSlop.toFloat() * dragSlop) {
                         d.moved = true
                     }
                 }
                 if (d.moved) invalidate()
             }
             MotionEvent.ACTION_UP -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 val d = clipDrag ?: return true
                 clipDrag = null
                 if (!d.moved) {
@@ -303,6 +314,7 @@ class TimelineView(context: Context) : View(context), View.OnDragListener {
                 invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
+                parent?.requestDisallowInterceptTouchEvent(false)
                 clipDrag = null
                 invalidate()
             }

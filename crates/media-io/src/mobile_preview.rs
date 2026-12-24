@@ -51,6 +51,12 @@ pub const PCM_BYTES_PER_SEC: u64 = PCM_SAMPLE_RATE as u64 * PCM_CHANNELS as u64 
 /// Bounded channel between the ffmpeg reader and the socket writer.
 const CHANNEL_FRAMES: usize = 32;
 
+/// One stereo s16le sample frame: 2 channels * 2 bytes. Every PCM chunk sent
+/// to AudioTrack must be a whole number of frames, otherwise the trailing
+/// 1-3 bytes are dropped by AudioTrack while our read offset advances past
+/// them, shifting every subsequent sample out of phase (audible crackle).
+const PCM_FRAME_BYTES: u64 = PCM_CHANNELS as u64 * 2;
+
 /// A persistent ffmpeg process streaming the project's timeline.
 ///
 /// Dropping it kills ffmpeg and deletes the PCM file, so a seek or a new
@@ -272,11 +278,14 @@ impl Drop for MobilePreview {
 }
 
 /// Read newly written PCM bytes from `offset` up to `target` (capped by the
-/// file's current length). Returns `None` when nothing new is available.
+/// file's current length), rounded down to a whole stereo frame. Returns
+/// `None` when nothing new is available.
 fn read_pcm_up_to(path: &Path, offset: &mut u64, target: u64) -> Option<Vec<u8>> {
     let mut f = File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
-    let end = target.min(len);
+    // Floor to a 4-byte frame boundary so AudioTrack never receives a
+    // half-sample chunk. Both `offset` and `end` stay frame-aligned.
+    let end = target.min(len) / PCM_FRAME_BYTES * PCM_FRAME_BYTES;
     if end <= *offset {
         return None;
     }
@@ -331,6 +340,31 @@ mod tests {
     use crate::export::RateMode;
     use crate::export_graph::plan_from_project;
     use caprust_core::project::VideoEncoder;
+
+    #[test]
+    fn pcm_chunks_are_always_frame_aligned() {
+        let dir = std::env::temp_dir().join(format!("caprust-pcm-align-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pcm = dir.join("audio.pcm");
+        // 10 frames = 40 bytes, deliberately not a multiple of the wall-clock
+        // target steps we ask for below.
+        std::fs::write(&pcm, vec![0u8; 40]).unwrap();
+        let mut offset = 0u64;
+        let mut total = 0u64;
+        for target in [1, 3, 7, 13, 19, 27, 39, 40, 41, u64::MAX] {
+            if let Some(chunk) = read_pcm_up_to(&pcm, &mut offset, target) {
+                assert_eq!(
+                    chunk.len() as u64 % PCM_FRAME_BYTES,
+                    0,
+                    "chunk for target {target} must be frame-aligned"
+                );
+                total += chunk.len() as u64;
+            }
+        }
+        assert_eq!(offset, 40, "all bytes were consumed");
+        assert_eq!(total, 40, "no bytes were skipped or duplicated");
+        std::fs::remove_dir_all(&dir).ok();
+    }
 
     #[test]
     fn jpeg_splitter_handles_partial_and_concatenated_frames() {
@@ -442,6 +476,11 @@ mod tests {
                 }
                 MobilePacket::Audio(pcm) => {
                     assert!(!pcm.is_empty(), "audio chunk is non-empty");
+                    assert_eq!(
+                        pcm.len() as u64 % PCM_FRAME_BYTES,
+                        0,
+                        "audio chunk is a whole number of stereo s16le frames"
+                    );
                     audios += 1;
                 }
                 MobilePacket::End => {
