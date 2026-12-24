@@ -812,6 +812,10 @@ fn list_clips(p: &ProjectState, args: &Value) -> Result<String> {
                 "flip_h": c.flip_h,
                 "flip_v": c.flip_v,
                 "volume_db": c.volume_db,
+                // Fade lengths so a client can show whether a fade is on
+                // and toggle it without guessing.
+                "fade_in_ms": c.fade_in_ms,
+                "fade_out_ms": c.fade_out_ms,
                 "transition_in": c.transition_in,
                 "transition_out": c.transition_out,
                 // Duration and the shift it produced. Without these a

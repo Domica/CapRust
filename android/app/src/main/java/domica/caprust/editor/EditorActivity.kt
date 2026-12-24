@@ -1,7 +1,6 @@
 package domica.caprust.editor
 
 import android.app.Activity
-import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.Intent
@@ -20,7 +19,6 @@ import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import domica.caprust.common.Client
@@ -69,7 +67,17 @@ class EditorActivity : Activity() {
     /** Preview + timeline views (built once, reused). */
     private lateinit var preview: ImageView
     private lateinit var timelineView: TimelineView
+    /** Progress text for an export (hidden unless one is running). */
     private lateinit var exportProgress: TextView
+    /** Floating play/pause button over the preview, and its time code. */
+    private lateinit var playButton: TextView
+    private lateinit var timecode: TextView
+    /** The tool sheet that slides in above the tool row (add / edit / presets / ...). */
+    private lateinit var toolPanel: LinearLayout
+    /** Which tool sheet is open (null = none, timeline visible). */
+    private var openTool: String? = null
+    /** Last timeline time the editor knows about, so seeking can redraw a paused preview. */
+    private var lastAtMs: Long = 0L
     private var headerTitle: TextView? = null
     private var homeStatus: TextView? = null
 
@@ -81,9 +89,14 @@ class EditorActivity : Activity() {
     private var trackCount: Int = 1
     private var selectedClip: String? = null
     private var projectName: String = ""
-    private var sheet: Dialog? = null
-    /** Horizontal row of imported media chips that can be dragged. */
-    private lateinit var mediaBinRow: LinearLayout
+    /** Project settings shown in the Ratio sheet (from get_project_summary). */
+    private var aspectLabel: String = "9:16"
+    private var projectW: Int = 1080
+    private var projectH: Int = 1920
+    private var projectFps: String = "30 fps"
+    /** Horizontal row of imported media chips that can be dragged.
+     *  Created lazily when the Add sheet is first opened. */
+    private var mediaBinRow: LinearLayout? = null
     /** Binary preview stream port handed over by the daemon at startup. */
     private var streamPort: Int = 0
     /** Live video + audio preview, active while playing. */
@@ -136,7 +149,6 @@ class EditorActivity : Activity() {
     }
 
     override fun onDestroy() {
-        sheet?.dismiss()
         stopStreaming()
         previewTicker.removeCallbacks(previewRunnable)
         daemon.stop()
@@ -152,6 +164,9 @@ class EditorActivity : Activity() {
         // stream is bound to a view that is no longer on screen.
         if (current == Screen.Editor && screen != Screen.Editor) stopStreaming()
         current = screen
+        // Any sheet belongs to the old screen; rebuilding drops it.
+        openTool = null
+        mediaBinRow = null
         setContentView(
             when (screen) {
                 Screen.Home -> buildHome()
@@ -572,171 +587,149 @@ class EditorActivity : Activity() {
 
     /** The main editor: preview, timeline, add media, export. */
     private fun buildEditor(): View {
-        // The whole editor lives in one vertical ScrollView so that a
-        // long engine error, a big font scale, or a short screen can
-        // never push the timeline off the bottom: everything stays
-        // reachable by scrolling. A single outer ScrollView (with the
-        // timeline added directly, no nested scroll) also avoids the
-        // nested-scroll conflict two vertical ScrollViews would cause.
-        val root = ScrollView(this).apply {
-            setBackgroundColor(0xFF101014.toInt())
-            isFillViewport = true
-            setPadding(dp(12), dp(12), dp(12), dp(12))
-        }
-        val inner = LinearLayout(this).apply {
+        // The editor follows the layout every phone editor uses (CapCut,
+        // VivaCut, EasyCut, InShot, VN): a slim top bar, a near-full-width
+        // preview, a timeline row that sits right under it, and a tool row
+        // docked at the bottom. The preview takes the flexible space so it
+        // grows on tall phones and shrinks on short ones, while the top bar
+        // and tool row keep a fixed height. Media (add, bin) and export are
+        // panels that slide in over the timeline instead of permanent rows,
+        // so the timeline never gets pushed off the screen.
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF0E0E12.toInt())
         }
-        root.addView(
-            inner,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
 
+        // 1. Top bar: back, project name, Export (right).
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, dp(8))
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(6), dp(8), dp(6))
+            setBackgroundColor(0xFF15151B.toInt())
         }
         header.addView(
-            Button(this).apply {
-                text = getString(R.string.editor_back)
-                textSize = 14f
-                setAllCaps(false)
-                setPadding(0, dp(10), 0, dp(10))
-                setOnClickListener { backToHome() }
+            TextView(this).apply {
+                text = "‹"
+                textSize = 26f
+                setTextColor(0xFFE8EAED.toInt())
+                gravity = Gravity.CENTER
+                setPadding(dp(10), 0, dp(6), 0)
+                setOnClickListener {
+                    hidePanel()
+                    backToHome()
+                }
             },
+            LinearLayout.LayoutParams(dp(38), dp(44)),
         )
         headerTitle = TextView(this).apply {
             text = projectTitle()
-            textSize = 17f
+            textSize = 16f
             setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
             setTextColor(0xFFE8EAED.toInt())
-            setPadding(dp(8), 0, 0, 0)
-        }
-        header.addView(headerTitle)
-        inner.addView(header)
-
-        status = TextView(this).apply {
-            text = getString(R.string.editor_ready)
-            setTextColor(0xFF9AA0A6.toInt())
-            textSize = 13f
-            // A full "-32000 render the preview frame at ... frame file
-            // missing: /data/user/0/.../frame-xxx.jpg" message is long
-            // enough to wrap to many lines and push the timeline off
-            // the screen. One ellipsized line keeps the layout stable.
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        inner.addView(status)
+        header.addView(
+            headerTitle,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        header.addView(
+            TextView(this).apply {
+                text = getString(R.string.editor_export)
+                textSize = 14f
+                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+                setTextColor(0xFF0E0E12.toInt())
+                setBackgroundColor(0xFF5AB6F0.toInt())
+                setPadding(dp(14), dp(7), dp(14), dp(7))
+                setOnClickListener {
+                    hidePanel()
+                    startExport()
+                }
+            },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        root.addView(
+            header,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(54)),
+        )
 
+        // 2. Preview: the flexible area. A FrameLayout lets the play/pause
+        // button float over the lower-right corner of the frame.
+        val previewFrame = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(0xFF101014.toInt())
+        }
         preview = ImageView(this).apply {
             // FIT_CENTER letterboxes the frame inside its box. With
             // adjustViewBounds the ImageView grew to the video's full
             // 9:16 aspect ratio and hid the timeline below it.
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(0xFF1A1A20.toInt())
+            setBackgroundColor(0xFF101014.toInt())
             contentDescription = getString(R.string.editor_preview)
         }
-        // A bounded height (about a third of the screen, clamped) keeps
-        // the preview generous without ever starving the controls or
-        // timeline below it, on any screen or font scale.
-        val previewHeight = (resources.displayMetrics.heightPixels * 0.32)
-            .toInt()
-            .coerceIn(dp(160), dp(320))
-        inner.addView(
+        previewFrame.addView(
             preview,
-            LinearLayout.LayoutParams(
+            android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                previewHeight,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             ),
         )
-
-        // Transport: play/pause and skip, driven through the engine.
-        val transportRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        transportRow.addView(
-            button(R.string.editor_play_pause) { transport("toggle") },
-            LinearLayout.LayoutParams(0, dp(40), 1f),
-        )
-        transportRow.addView(
-            button(R.string.editor_back5) { transport("seek_back", byMs = 5000L) },
-            LinearLayout.LayoutParams(0, dp(40), 1f),
-        )
-        transportRow.addView(
-            button(R.string.editor_fwd5) { transport("seek_fwd", byMs = 5000L) },
-            LinearLayout.LayoutParams(0, dp(40), 1f),
-        )
-        inner.addView(transportRow)
-
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        buttons.addView(
-            button(R.string.editor_add_media) { pickMedia() },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        buttons.addView(
-            button(R.string.editor_undo) { engineCall("undo") { refresh() } },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        buttons.addView(
-            button(R.string.editor_redo) { engineCall("redo") { refresh() } },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        buttons.addView(
-            button(R.string.editor_save) { engineCall("save_project") {} },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        buttons.addView(
-            button(R.string.editor_export) { startExport() },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        inner.addView(buttons)
-
-        // Media bin: every imported file appears here. Hold one to drag
-        // it onto a timeline row; tap to append it to the timeline.
-        inner.addView(
-            TextView(this).apply {
-                text = getString(R.string.editor_media_bin)
-                textSize = 12f
-                setTextColor(0xFF9AA0A6.toInt())
-                setPadding(0, dp(8), 0, dp(2))
+        // Time code in the top-left of the preview.
+        timecode = TextView(this).apply {
+            text = "0:00 / 0:00"
+            textSize = 11f
+            setTextColor(0xFFE8EAED.toInt())
+            setBackgroundColor(0x99000000.toInt())
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setOnClickListener { hidePanel() }
+        }
+        previewFrame.addView(
+            timecode,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                leftMargin = dp(8)
+                topMargin = dp(8)
             },
         )
-        mediaBinRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val binScroll = HorizontalScrollView(this)
-        binScroll.addView(
-            mediaBinRow,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-        inner.addView(
-            binScroll,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        exportProgress = TextView(this).apply {
-            setTextColor(0xFF8AB4F8.toInt())
-            textSize = 13f
+        // Floating play/pause button.
+        playButton = TextView(this).apply {
+            text = "▶"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE8EAED.toInt())
+            setBackgroundColor(0xCC1A1A20.toInt())
+            contentDescription = getString(R.string.editor_play_pause)
+            setOnClickListener { transport("toggle") }
         }
-        inner.addView(exportProgress)
+        previewFrame.addView(
+            playButton,
+            android.widget.FrameLayout.LayoutParams(dp(48), dp(48)).apply {
+                gravity = Gravity.BOTTOM or Gravity.END
+                rightMargin = dp(8)
+                bottomMargin = dp(8)
+            },
+        )
+        // Tapping the picture plays/pauses, the way every phone editor
+        // behaves. The floating button stays for discoverability.
+        preview.setOnClickListener { transport("toggle") }
+        // Preview area = everything left after the fixed rows.
+        root.addView(
+            previewFrame,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f),
+        )
 
-        // The timeline: one drawn row per track, clips placed by start
-        // and duration. Tap a clip for its action sheet, drag it to move
-        // it in time and/or between tracks, or drop a media-bin item here.
-        // Added directly to the editor's ScrollView (no nested scroll):
-        // resizeTimeline() sizes it to exactly as many rows as the
-        // project has tracks, and the outer ScrollView scrolls a tall
-        // timeline or a short screen.
+        // 3. Timeline: ruler + rows, right below the preview.
         timelineView = TimelineView(this).apply {
             onPick = { id ->
                 selectedClip = id
                 setSelected(id)
-                showClipSheet(id)
+                // CapCut-style: the bottom row becomes the clip's contextual
+                // menu (split, length, volume, speed, fade, effects).
+                showPanel("edit", getString(R.string.editor_tool_edit), buildEditPanel(id))
             }
             onMove = { id, toMs, toTrack ->
                 engineCall(
@@ -750,13 +743,115 @@ class EditorActivity : Activity() {
             onDropMedia = { mediaId, startMs, track ->
                 addMediaAt(mediaId, startMs, track)
             }
+            onSeek = { atMs ->
+                hidePanel()
+                setPlayheadAt(atMs)
+            }
         }
-        inner.addView(
+        root.addView(
             timelineView,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(160),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
+        )
+        // Keep the timeline height in step with the track count after
+        // it has been measured, so a multi-track project shows every row
+        // (it can grow into the preview area, which is why the view is
+        // wrapped in a height that adapts).
+        timelineView.post { resizeTimeline() }
+
+        // Status / export progress: one ellipsized line under the timeline.
+        status = TextView(this).apply {
+            text = getString(R.string.editor_ready)
+            setTextColor(0xFF9AA0A6.toInt())
+            textSize = 12f
+            // A full "-32000 render the preview frame at ... frame file
+            // missing: /data/user/0/.../frame-xxx.jpg" message is long
+            // enough to wrap to many lines and push the timeline off
+            // the screen. One ellipsized line keeps the layout stable.
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(2), dp(12), dp(2))
+        }
+        root.addView(
+            status,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+        exportProgress = TextView(this).apply {
+            setTextColor(0xFF8AB4F8.toInt())
+            textSize = 12f
+            setPadding(dp(12), 0, dp(12), dp(2))
+            visibility = View.GONE
+        }
+        root.addView(
+            exportProgress,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        // 4. Tool panels (hidden until the matching tool is tapped): they
+        // slide in over the timeline area, exactly like CapCut's tool
+        // sheets. The panel is a simple vertical container the tools fill.
+        toolPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xFF15151B.toInt())
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            visibility = View.GONE
+        }
+        root.addView(
+            toolPanel,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+        )
+
+        // 5. Bottom tool row: horizontally scrollable, one entry per tool
+        // group. Ordered like the phone editors: Add, Edit, Effects &
+        // Filters, Speed, Ratio, Undo, Redo.
+        val toolScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        val toolRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fun tool(id: String, onClick: () -> Unit) {
+            val chip = TextView(this).apply {
+                text = id
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setTextColor(0xFFE8EAED.toInt())
+                setBackgroundColor(0xFF20202A.toInt())
+                setPadding(dp(14), dp(8), dp(14), dp(8))
+                setOnClickListener { onClick() }
+            }
+            toolRow.addView(
+                chip,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { setMargins(dp(4), dp(2), dp(4), dp(2)) },
+            )
+        }
+        tool(getString(R.string.editor_tool_add)) { toggleAddPanel() }
+        tool(getString(R.string.editor_tool_edit)) { toggleEditPanel() }
+        tool(getString(R.string.editor_tool_effects_filters)) { togglePresetPanel() }
+        tool(getString(R.string.editor_tool_speed)) { toggleSpeedPanel() }
+        tool(getString(R.string.editor_tool_ratio)) { toggleRatioPanel() }
+        tool(getString(R.string.editor_tool_undo)) {
+            engineCall("undo") { refresh() }
+        }
+        tool(getString(R.string.editor_tool_redo)) {
+            engineCall("redo") { refresh() }
+        }
+        toolScroll.addView(
+            toolRow,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        root.addView(
+            toolScroll,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)),
         )
 
         return root
@@ -900,8 +995,44 @@ class EditorActivity : Activity() {
                     headerTitle?.text = n
                     homeStatus?.text = n
                 }
+                if (s != null) {
+                    val aspect = s.optString("aspect_ratio", "")
+                    aspectLabel = aspectText(aspect)
+                    val base = s.optInt("base_resolution", 1080)
+                    val dims = aspectDimensions(aspect, base)
+                    projectW = dims.first
+                    projectH = dims.second
+                    projectFps = fpsLabel(s.optString("frame_rate", "30 fps"))
+                }
             }
         }
+    }
+
+    /** "Portrait9x16" -> "9:16", "Landscape16x9" -> "16:9", etc. */
+    private fun aspectText(raw: String): String {
+        val digits = raw.filter { it.isDigit() }
+        return if (digits.length >= 4) {
+            "${digits.substring(0, 2)}:${digits.substring(2, 4)}"
+        } else {
+            "9:16"
+        }
+    }
+
+    /** Match the engine's aspect_ratio::dimensions (same integer math). */
+    private fun aspectDimensions(raw: String, base: Int): Pair<Int, Int> = when {
+        raw.startsWith("Landscape16x9") -> (base * 16 / 9) to base
+        raw.startsWith("Portrait9x16") -> base to (base * 16 / 9)
+        raw.startsWith("Portrait4x5") -> base to (base * 5 / 4)
+        raw.startsWith("Square1x1") -> base to base
+        raw.startsWith("Cinema2x1") -> (base * 2) to base
+        raw.startsWith("Widescreen21x9") -> 2560 to 1080
+        else -> base to (base * 16 / 9)
+    }
+
+    /** "FPS30" -> "30 fps", "FPS29_97" -> "29.97 fps". */
+    private fun fpsLabel(raw: String): String = when {
+        raw.contains("29_97") -> "29.97 fps"
+        else -> raw.filter { it.isDigit() }.ifEmpty { "30" } + " fps"
     }
 
     /** Reserve exactly as many rows as the tracks need. */
@@ -938,9 +1069,10 @@ class EditorActivity : Activity() {
 
     /** Populate the media bin with one draggable chip per imported item. */
     private fun renderMediaBin() {
-        mediaBinRow.removeAllViews()
+        val row = mediaBinRow ?: return
+        row.removeAllViews()
         if (mediaCache.length() == 0) {
-            mediaBinRow.addView(
+            row.addView(
                 TextView(this).apply {
                     text = getString(R.string.editor_media_bin_empty)
                     textSize = 12f
@@ -976,7 +1108,7 @@ class EditorActivity : Activity() {
                     v.startDrag(data, View.DragShadowBuilder(v), null, 0)
                 }
             }
-            mediaBinRow.addView(
+            row.addView(
                 chip,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1006,9 +1138,24 @@ class EditorActivity : Activity() {
             // now rather than guessing from the button we pressed.
             client.call("preview_status") { ok, text ->
                 runOnUiThread {
+                    // While playing, the stream drives the picture; only a
+                    // pause needs a still frame re-rendered.
+                    val wasPlaying = isPlaying
                     val playing = if (ok) {
                         try { JSONObject(text).optBoolean("playing") } catch (e: Exception) { false }
                     } else false
+                    val reported = if (ok) {
+                        try { JSONObject(text).optLong("at_ms", 0L) } catch (e: Exception) { 0L }
+                    } else 0L
+                    // preview_status reports a live wall-clock position while
+                    // playing, but on pause the daemon returns the last
+                    // advance() tick, which can be a little behind. Prefer
+                    // the time the app knows when the transport just paused.
+                    val at = if (!playing && wasPlaying) maxOf(reported, lastAtMs) else reported
+                    lastAtMs = at
+                    timelineView.setPlayhead(at)
+                    updatePlayButton(playing)
+                    updateTimecode(at)
                     if (playing) {
                         if (isPlaying) {
                             // A seek while playing: the daemon published a
@@ -1018,14 +1165,551 @@ class EditorActivity : Activity() {
                         }
                     } else {
                         stopStreaming()
-                        renderPreview()
+                        if (wasPlaying) {
+                            // Freeze the frame the stream stopped on.
+                            renderPreview()
+                        }
                     }
                 }
             }
         }
     }
 
-    // ---- clip actions ---------------------------------------------------
+    /** Move the playhead to [atMs]; the transport then syncs preview + stream. */
+    private fun setPlayheadAt(atMs: Long) {
+        lastAtMs = atMs
+        timelineView.setPlayhead(atMs)
+        updateTimecode(atMs)
+        transport("seek", atMs = atMs)
+    }
+
+    private fun updatePlayButton(playing: Boolean) {
+        playButton.text = if (playing) "❚❚" else "▶"
+    }
+
+    private fun updateTimecode(atMs: Long) {
+        val now = atMs.coerceAtLeast(0L) / 1000L
+        timecode.text = "${fmtClock(now)} / ${fmtClock(totalMs())}"
+    }
+
+    private fun fmtClock(sec: Long): String =
+        "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}"
+
+    private fun totalMs(): Long {
+        var total = 0L
+        for (i in 0 until clipsCache.length()) {
+            val c = clipsCache.optJSONObject(i) ?: continue
+            total = maxOf(total, c.optLong("start_time_ms") + c.optLong("duration_ms", 1L))
+        }
+        return total
+    }
+
+    // ---- tool sheets ----------------------------------------------------
+    //
+    // CapCut / VivaCut / EasyCut keep the timeline visible and slide one
+    // short sheet of controls in above the bottom tool row. Selecting a
+    // clip turns that row into the clip's contextual menu. Each method
+    // below builds one sheet; the row calls them through toggle*, and a
+    // clip tap calls showPanel("edit", ...) directly so the sheet opens
+    // with that clip's numbers.
+
+    /** Hide whichever tool sheet is open; the timeline comes back. */
+    private fun hidePanel() {
+        openTool = null
+        toolPanel.visibility = View.GONE
+        toolPanel.removeAllViews()
+    }
+
+    /** Show [panel] above the tool row, replacing whatever was open. */
+    private fun showPanel(name: String, title: String, panel: View) {
+        openTool = name
+        toolPanel.removeAllViews()
+        // Row 0 is the sheet's title bar; tapping it closes the sheet.
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        bar.addView(
+            TextView(this).apply {
+                text = title
+                textSize = 13f
+                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
+                setTextColor(0xFFE8EAED.toInt())
+            },
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        bar.addView(
+            TextView(this).apply {
+                text = "▾"
+                textSize = 16f
+                setTextColor(0xFF9AA0A6.toInt())
+                setPadding(dp(12), 0, dp(4), 0)
+                setOnClickListener { hidePanel() }
+            },
+        )
+        toolPanel.addView(
+            bar,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(26),
+            ),
+        )
+        toolPanel.addView(panel)
+        toolPanel.visibility = View.VISIBLE
+    }
+
+    private fun togglePanel(name: String, title: String, build: () -> View) {
+        if (openTool == name) {
+            hidePanel()
+        } else {
+            showPanel(name, title, build())
+        }
+    }
+
+    /** A small rounded chip used inside the sheets. */
+    private fun chip(label: String, selected: Boolean, onClick: () -> Unit): TextView =
+        TextView(this).apply {
+            text = label
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            setTextColor(if (selected) 0xFF0E0E12.toInt() else 0xFFE8EAED.toInt())
+            setBackgroundColor(if (selected) 0xFF5AB6F0.toInt() else 0xFF20202A.toInt())
+            setOnClickListener { onClick() }
+        }
+
+    /** One horizontal, scrollable line of chips. */
+    private fun chipRow(inner: LinearLayout): HorizontalScrollView {
+        val hs = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+        }
+        hs.addView(
+            inner,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        return hs
+    }
+
+    private fun warnMissingClip(box: LinearLayout) {
+        box.addView(
+            TextView(this).apply {
+                text = getString(R.string.editor_no_selection)
+                textSize = 12f
+                setTextColor(0xFF9AA0A6.toInt())
+                setPadding(0, dp(4), 0, dp(4))
+            },
+        )
+    }
+
+    /** Add sheet: pick a file, and the imported-media bin to drag. */
+    private fun toggleAddPanel() {
+        togglePanel("add", getString(R.string.editor_tool_add)) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(
+                button(R.string.editor_add_media) { pickMedia() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)),
+            )
+            box.addView(
+                TextView(this).apply {
+                    text = getString(R.string.editor_media_bin)
+                    textSize = 11f
+                    setTextColor(0xFF9AA0A6.toInt())
+                    setPadding(0, dp(6), 0, dp(2))
+                },
+            )
+            mediaBinRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            box.addView(
+                chipRow(mediaBinRow!!),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)),
+            )
+            renderMediaBin()
+            box
+        }
+    }
+
+    /** Row button: Edit. When a clip is selected, open its sheet. */
+    private fun toggleEditPanel() {
+        val id = selectedClip
+        if (id != null) {
+            togglePanel("edit", getString(R.string.editor_tool_edit)) { buildEditPanel(id) }
+        } else {
+            togglePanel("edit", getString(R.string.editor_tool_edit)) {
+                LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    warnMissingClip(this)
+                }
+            }
+        }
+    }
+
+    /** The contextual clip sheet: split, length, volume, fade, speed, presets. */
+    private fun buildEditPanel(clipId: String): LinearLayout {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val clip = findClip(clipId) ?: run { warnMissingClip(box); return box }
+        val durMs = clip.optLong("duration_ms", 0L)
+        val volDb = clip.optDouble("volume_db", 0.0)
+        val speed = clip.optDouble("speed", 1.0)
+        val tIn = clip.optString("transition_in")
+        val tOut = clip.optString("transition_out")
+        val effects = clip.optJSONArray("effects")
+        val filterId = clip.optString("lut")
+
+        // Summary line: name, length, volume, speed.
+        box.addView(
+            TextView(this).apply {
+                val nm = clip.optString("name").ifEmpty { clip.optString("kind", "clip") }
+                text = "${clipLabel(nm)}  ·  ${fmtClock(durMs / 1000L)}  ·  " +
+                    "${fmtDb(volDb)} dB  ·  ${fmtSpeed(speed)}x"
+                textSize = 11f
+                setTextColor(0xFF9AA0A6.toInt())
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(0, 0, 0, dp(4))
+            },
+        )
+
+        fun row(): LinearLayout =
+            LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+
+        fun addRow(r: LinearLayout, top: Int = 4) {
+            box.addView(
+                r,
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                    setMargins(0, dp(top), 0, 0)
+                },
+            )
+        }
+
+        // Row 1: Split / Length -1s / Length +1s.
+        val r1 = row()
+        fun cell(r: LinearLayout, label: Int, weight: Float, onClick: () -> Unit) {
+            r.addView(
+                button(label, onClick),
+                LinearLayout.LayoutParams(0, dp(40), weight).apply {
+                    setMargins(dp(3), 0, dp(3), 0)
+                },
+            )
+        }
+        cell(r1, R.string.editor_split, 1.3f) {
+            engineCall("split_clip", JSONObject().put("clip_id", clipId).put("at_ms", durMs / 2L)) { refresh() }
+            hidePanel()
+        }
+        cell(r1, R.string.editor_duration_minus, 1f) {
+            engineCall(
+                "set_clip_duration",
+                JSONObject().put("clip_id", clipId)
+                    .put("duration_ms", (durMs - 1000L).coerceAtLeast(1000L)),
+            ) { refresh() }
+        }
+        cell(r1, R.string.editor_duration_plus, 1f) {
+            engineCall(
+                "set_clip_duration",
+                JSONObject().put("clip_id", clipId).put("duration_ms", durMs + 1000L),
+            ) { refresh() }
+        }
+        addRow(r1)
+
+        // Row 2: Volume -, Volume +, Fade.
+        val r2 = row()
+        cell(r2, R.string.editor_vol_down, 1f) {
+            engineCall(
+                "set_clip_volume",
+                JSONObject().put("clip_id", clipId).put("db", (volDb - 6.0).coerceAtLeast(-60.0)),
+            ) { refresh() }
+        }
+        cell(r2, R.string.editor_vol_up, 1f) {
+            engineCall(
+                "set_clip_volume",
+                JSONObject().put("clip_id", clipId).put("db", (volDb + 6.0).coerceAtMost(20.0)),
+            ) { refresh() }
+        }
+        cell(r2, R.string.editor_fade, 1f) {
+            engineCall(
+                "set_clip_fade",
+                JSONObject().put("clip_id", clipId)
+                    .put("fade_in_ms", if (clip.optLong("fade_in_ms", 0L) > 0) 0L else 1000L)
+                    .put("fade_out_ms", if (clip.optLong("fade_out_ms", 0L) > 0) 0L else 1000L),
+            ) { refresh() }
+        }
+        addRow(r2)
+
+        // Row 3: speed halve / double and a link to the Speed sheet.
+        val r3 = row()
+        cell(r3, "${fmtSpeed(speed * 0.5)}x", 1f) {
+            engineCall(
+                "set_clip_speed",
+                JSONObject().put("clip_id", clipId).put("speed", (speed * 0.5).coerceAtLeast(0.1)),
+            ) { refresh() }
+        }
+        cell(r3, "${fmtSpeed(speed * 2.0)}x", 1f) {
+            engineCall(
+                "set_clip_speed",
+                JSONObject().put("clip_id", clipId).put("speed", (speed * 2.0).coerceAtMost(100.0)),
+            ) { refresh() }
+        }
+        cell(r3, R.string.editor_tool_effects_filters, 1.6f) {
+            togglePresetPanel()
+        }
+        addRow(r3)
+
+        // Row 4: what is applied, with one-tap remove for effects.
+        val status = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val applied = ArrayList<String>()
+        if (tIn.isNotEmpty() && tIn != "none") applied.add("in: $tIn")
+        if (tOut.isNotEmpty() && tOut != "none") applied.add("out: $tOut")
+        if (filterId.isNotEmpty() && filterId != "none") applied.add("filter: $filterId")
+        if (applied.isNotEmpty()) {
+            status.addView(
+                TextView(this).apply {
+                    text = applied.joinToString("  ·  ")
+                    textSize = 11f
+                    setTextColor(0xFF5AB6F0.toInt())
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                },
+            )
+        }
+        if (effects != null && effects.length() > 0) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            row.addView(
+                TextView(this).apply {
+                    text = "fx:"
+                    textSize = 11f
+                    setTextColor(0xFF5AB6F0.toInt())
+                    setPadding(0, 0, dp(4), 0)
+                },
+            )
+            for (i in 0 until effects.length()) {
+                val eid = effects.optJSONObject(i)?.optString("effect_id") ?: continue
+                if (eid.isEmpty()) continue
+                row.addView(
+                    chip("$eid ✕", false) {
+                        engineCall(
+                            "remove_effect",
+                            JSONObject().put("clip_id", clipId).put("effect_id", eid),
+                        ) { refresh() }
+                    },
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { setMargins(0, 0, dp(4), 0) },
+                )
+            }
+            box.addView(
+                chipRow(row),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)).apply {
+                    setMargins(0, dp(4), 0, 0)
+                },
+            )
+        } else if (applied.isNotEmpty()) {
+            box.addView(status)
+        }
+        return box
+    }
+
+    /** Effects / filters / transitions sheet for the selected clip. */
+    private fun togglePresetPanel() {
+        val clipId = selectedClip
+        togglePanel("presets", getString(R.string.editor_tool_effects_filters)) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            if (clipId == null || findClip(clipId) == null) {
+                warnMissingClip(box)
+            } else {
+                val cached = assetsCache
+                if (cached == null) {
+                    box.addView(
+                        TextView(this).apply {
+                            text = "…"
+                            textSize = 14f
+                            setTextColor(0xFF9AA0A6.toInt())
+                        },
+                    )
+                    client.call("list_assets") { ok, text ->
+                        runOnUiThread {
+                            if (!ok) return@runOnUiThread
+                            val assets = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
+                            assetsCache = assets
+                            if (openTool == "presets") fillPresets(box, clipId, assets)
+                        }
+                    }
+                } else {
+                    fillPresets(box, clipId, cached)
+                }
+            }
+            box
+        }
+    }
+
+    /** Append the four preset rows (transitions in/out, effects, filters). */
+    private fun fillPresets(box: LinearLayout, clipId: String, assets: JSONObject) {
+        box.removeAllViews()
+        val clip = findClip(clipId)
+        val currentIn = clip?.optString("transition_in", "") ?: ""
+        val currentOut = clip?.optString("transition_out", "") ?: ""
+        val currentFilter = clip?.optString("lut", "") ?: ""
+        val appliedEffects = HashSet<String>()
+        val effectsArr = clip?.optJSONArray("effects")
+        if (effectsArr != null) {
+            for (i in 0 until effectsArr.length()) {
+                effectsArr.optJSONObject(i)?.optString("effect_id")?.let { appliedEffects.add(it) }
+            }
+        }
+
+        fun addRow(label: Int, ids: JSONArray?, isActive: (String) -> Boolean, onPick: (String) -> Unit) {
+            box.addView(
+                TextView(this).apply {
+                    text = getString(label)
+                    textSize = 11f
+                    setTextColor(0xFF9AA0A6.toInt())
+                    setPadding(0, dp(5), 0, dp(2))
+                },
+            )
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            if (ids != null) {
+                for (i in 0 until ids.length()) {
+                    val id = ids.optString(i)
+                    row.addView(
+                        chip(id, isActive(id)) { onPick(id) },
+                        LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ).apply { setMargins(0, 0, dp(5), 0) },
+                    )
+                }
+            }
+            box.addView(
+                chipRow(row),
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(36)),
+            )
+        }
+
+        val transitions = assets.optJSONArray("transitions")
+        addRow(R.string.editor_trans_in, transitions, { it == currentIn }) { id ->
+            applyTransition(clipId, "in", id)
+        }
+        addRow(R.string.editor_trans_out, transitions, { it == currentOut }) { id ->
+            applyTransition(clipId, "out", id)
+        }
+        addRow(R.string.editor_effects, assets.optJSONArray("effects"), { appliedEffects.contains(it) }) { id ->
+            engineCall(
+                "apply_preset",
+                JSONObject().put("clip_id", clipId).put("kind", "effect").put("preset_id", id),
+            ) { refresh() }
+            // Re-render the sheet so the applied effect is highlighted.
+            assetsCache?.let { a -> if (openTool == "presets") fillPresets(box, clipId, a) }
+        }
+        addRow(R.string.editor_filters, assets.optJSONArray("filters"), { it == currentFilter }) { id ->
+            applyFilter(clipId, id)
+        }
+    }
+
+    /** Set or clear a transition; "none" clears it. */
+    private fun applyTransition(clipId: String, edge: String, id: String) {
+        if (id == "none") {
+            engineCall(
+                "set_transition",
+                JSONObject().put("clip_id", clipId).put("edge", edge).put("transition_id", org.json.JSONObject.NULL),
+            ) { refresh() }
+        } else {
+            engineCall(
+                "set_transition",
+                JSONObject().put("clip_id", clipId).put("edge", edge).put("transition_id", id),
+            ) { refresh() }
+        }
+        // Refresh the preset sheet after the engine answers so the
+        // highlight follows the stored value.
+        preview.postDelayed({ assetsCache?.let { a -> fillPresetsIfOpen(clipId, a) } }, 350)
+    }
+
+    /** Set or clear the clip's colour filter; "none" clears it. */
+    private fun applyFilter(clipId: String, id: String) {
+        engineCall(
+            "apply_preset",
+            JSONObject().put("clip_id", clipId).put("kind", "filter").put("preset_id", id),
+        ) { refresh() }
+        preview.postDelayed({ assetsCache?.let { a -> fillPresetsIfOpen(clipId, a) } }, 350)
+    }
+
+    private fun fillPresetsIfOpen(clipId: String, assets: JSONObject) {
+        if (openTool != "presets") return
+        val box = toolPanel.getChildAt(1) as? LinearLayout ?: return
+        // Keep the same LayoutParams the sheet gave the box.
+        fillPresets(box, clipId, assets)
+    }
+
+    /** Speed sheet: a row of speed chips for the selected clip. */
+    private fun toggleSpeedPanel() {
+        val clipId = selectedClip
+        togglePanel("speed", getString(R.string.editor_tool_speed)) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            val clip = if (clipId != null) findClip(clipId) else null
+            if (clip == null) {
+                warnMissingClip(box)
+                return@togglePanel box
+            }
+            val speed = clip.optDouble("speed", 1.0)
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val values = listOf("0.25x" to 0.25, "0.5x" to 0.5, "1x" to 1.0, "1.5x" to 1.5, "2x" to 2.0)
+            for ((label, v) in values) {
+                row.addView(
+                    chip(label, kotlin.math.abs(speed - v) < 0.01) {
+                        engineCall(
+                            "set_clip_speed",
+                            JSONObject().put("clip_id", clipId).put("speed", v),
+                        ) { refresh() }
+                    },
+                    LinearLayout.LayoutParams(0, dp(38), 1f).apply { setMargins(dp(3), 0, dp(3), 0) },
+                )
+            }
+            box.addView(row)
+            box
+        }
+    }
+
+    /** Ratio sheet: shows the project's aspect, resolution and frame rate. */
+    private fun toggleRatioPanel() {
+        togglePanel("ratio", getString(R.string.editor_tool_ratio)) {
+            val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            box.addView(
+                TextView(this).apply {
+                    text = getString(
+                        R.string.editor_ratio_current,
+                        aspectLabel,
+                        "${projectW}x${projectH} · $projectFps",
+                    )
+                    textSize = 13f
+                    setTextColor(0xFFE8EAED.toInt())
+                    setPadding(0, dp(2), 0, dp(2))
+                },
+            )
+            box.addView(
+                TextView(this).apply {
+                    text = getString(R.string.editor_ratio_locked)
+                    textSize = 11f
+                    setTextColor(0xFF9AA0A6.toInt())
+                    setPadding(0, dp(4), 0, 0)
+                },
+            )
+            box
+        }
+    }
+
+    // ---- clip helpers ---------------------------------------------------
 
     private fun findClip(id: String): JSONObject? {
         for (i in 0 until clipsCache.length()) {
@@ -1035,246 +1719,20 @@ class EditorActivity : Activity() {
         return null
     }
 
-    /** Open the action sheet for a clip: split, transitions, effects, volume, speed, fade. */
-    private fun showClipSheet(clipId: String) {
-        val clip = findClip(clipId) ?: return
-        // Preset ids never change during a session: fetch them once and show
-        // the sheet straight away on every later tap, with no round-trip.
-        val cached = assetsCache
-        if (cached != null) {
-            buildSheet(clipId, clip, cached)
-            return
-        }
-        client.call("list_assets") { ok, text ->
-            runOnUiThread {
-                if (!ok) {
-                    Toast.makeText(this, text, Toast.LENGTH_LONG).show()
-                    return@runOnUiThread
-                }
-                val assets = try { JSONObject(text) } catch (e: Exception) { JSONObject() }
-                assetsCache = assets
-                buildSheet(clipId, clip, assets)
-            }
-        }
+    /** Media names arrive as "1759...-clip.mp4"; show the part a human wrote. */
+    private fun clipLabel(raw: String): String {
+        val t = raw.replace(Regex("^\\d+[-_]"), "")
+        return if (t.isNotEmpty()) t else raw
     }
 
-    private fun buildSheet(clipId: String, clip: JSONObject, assets: JSONObject) {
-        sheet?.dismiss()
-        val name = clip.optString("name").ifEmpty { clip.optString("media_id", "?") }
-        val durMs = clip.optLong("duration_ms", 0L)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(16), dp(20), dp(16))
-            setBackgroundColor(0xFF1A1A20.toInt())
-        }
-        root.addView(
-            TextView(this).apply {
-                text = "$name  (${durMs / 1000L}s)"
-                textSize = 18f
-                setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD))
-                setTextColor(0xFFE8EAED.toInt())
-                setPadding(0, 0, 0, dp(8))
-            },
-        )
+    private fun fmtDb(db: Double): String {
+        val r = kotlin.math.round(db)
+        return if (kotlin.math.abs(db - r) < 0.05) r.toInt().toString() else String.format("%.1f", db)
+    }
 
-        fun info(line: String) {
-            root.addView(
-                TextView(this).apply {
-                    text = line
-                    textSize = 13f
-                    setTextColor(0xFF9AA0A6.toInt())
-                    setPadding(0, dp(2), 0, dp(2))
-                },
-            )
-        }
-        val tIn = clip.optString("transition_in")
-        val tOut = clip.optString("transition_out")
-        val tDur = clip.optLong("transition_duration_ms", 0L)
-        info(getString(R.string.editor_trans_in) + ": " + tIn.ifEmpty { "—" } + (if (tDur > 0) " (${tDur} ms)" else ""))
-        info(getString(R.string.editor_trans_out) + ": " + tOut.ifEmpty { "—" })
-        val effects = clip.optJSONArray("effects")
-        val effectIds = StringBuilder()
-        if (effects != null) {
-            for (i in 0 until effects.length()) {
-                if (i > 0) effectIds.append(", ")
-                effectIds.append(effects.optJSONObject(i)?.optString("effect_id") ?: "?")
-            }
-        }
-        info(getString(R.string.editor_effects) + ": " + effectIds.toString().ifEmpty { "—" })
-        info(
-            getString(R.string.editor_volume) + ": ${clip.optDouble("volume_db", 0.0)} dB   " +
-                getString(R.string.editor_speed) + ": ${clip.optDouble("speed", 1.0)}x",
-        )
-
-        fun actionRow(label: Int, onClick: () -> Unit) {
-            root.addView(
-                button(label, onClick),
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
-                    setMargins(0, dp(4), 0, dp(4))
-                },
-            )
-        }
-
-        // Extend or shorten the clip (undoable). Useful when a file's
-        // duration could not be probed and the clip landed at the default.
-        fun changeDuration(deltaMs: Long) {
-            val next = (durMs + deltaMs).coerceAtLeast(1000L)
-            engineCall("set_clip_duration", JSONObject().put("clip_id", clipId).put("duration_ms", next)) {
-                refresh()
-            }
-            sheet?.dismiss()
-        }
-        val durationRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        durationRow.addView(
-            button(R.string.editor_duration_minus) { changeDuration(-1000L) },
-            LinearLayout.LayoutParams(0, dp(44), 1f),
-        )
-        durationRow.addView(
-            button(R.string.editor_duration_plus) { changeDuration(1000L) },
-            LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), 0, 0, 0) },
-        )
-        root.addView(durationRow)
-
-        // Split at the midpoint.
-        actionRow(R.string.editor_split) {
-            engineCall("split_clip", JSONObject().put("clip_id", clipId).put("at_ms", durMs / 2L)) { refresh() }
-            sheet?.dismiss()
-        }
-
-        // One scrollable row of presets per category; "Clear" sends "none".
-        // These four rows contain ~180 Buttons in total; inflating them all
-        // before showing the dialog made the popup take seconds to appear.
-        // Defer each row to a later frame so the sheet opens immediately.
-        val deferredRows = ArrayList<() -> Unit>()
-        fun presetRow(label: Int, ids: JSONArray?, onPick: (String) -> Unit) {
-            deferredRows.add {
-                root.addView(
-                    TextView(this).apply {
-                        text = getString(label)
-                        textSize = 13f
-                        setTextColor(0xFF9AA0A6.toInt())
-                        setPadding(0, dp(10), 0, dp(4))
-                    },
-                )
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                if (ids != null) {
-                    for (i in 0 until ids.length()) {
-                        val id = ids.optString(i)
-                        row.addView(
-                            Button(this).apply {
-                                text = id
-                                textSize = 12f
-                                setAllCaps(false)
-                                setPadding(dp(10), 0, dp(10), 0)
-                                setOnClickListener { onPick(id) }
-                            },
-                            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)).apply {
-                                setMargins(0, 0, dp(6), 0)
-                            },
-                        )
-                    }
-                }
-                row.addView(
-                    Button(this).apply {
-                        text = getString(R.string.editor_clear)
-                        textSize = 12f
-                        setAllCaps(false)
-                        setOnClickListener { onPick("none") }
-                    },
-                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(40)),
-                )
-                val hs = HorizontalScrollView(this)
-                hs.addView(row)
-                root.addView(hs, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
-            }
-        }
-        presetRow(R.string.editor_trans_in, assets.optJSONArray("transitions")) { id ->
-            engineCall("set_transition", JSONObject().put("clip_id", clipId).put("edge", "in").put("transition_id", id)) { refresh() }
-            sheet?.dismiss()
-        }
-        presetRow(R.string.editor_trans_out, assets.optJSONArray("transitions")) { id ->
-            engineCall("set_transition", JSONObject().put("clip_id", clipId).put("edge", "out").put("transition_id", id)) { refresh() }
-            sheet?.dismiss()
-        }
-        presetRow(R.string.editor_effects, assets.optJSONArray("effects")) { id ->
-            engineCall("apply_preset", JSONObject().put("clip_id", clipId).put("kind", "effect").put("preset_id", id)) { refresh() }
-            sheet?.dismiss()
-        }
-        presetRow(R.string.editor_filters, assets.optJSONArray("filters")) { id ->
-            engineCall("apply_preset", JSONObject().put("clip_id", clipId).put("kind", "filter").put("preset_id", id)) { refresh() }
-            sheet?.dismiss()
-        }
-
-        // Volume / speed / fade in one row.
-        val volDb = clip.optDouble("volume_db", 0.0)
-        val speed = clip.optDouble("speed", 1.0)
-        val vsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun vsButton(label: String, onClick: () -> Unit) {
-            vsRow.addView(
-                Button(this).apply {
-                    text = label
-                    textSize = 12f
-                    setAllCaps(false)
-                    setPadding(dp(8), 0, dp(8), 0)
-                    setOnClickListener { onClick() }
-                },
-                LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(0, 0, dp(4), 0) },
-            )
-        }
-        vsButton(getString(R.string.editor_vol_down)) {
-            engineCall("set_clip_volume", JSONObject().put("clip_id", clipId).put("db", volDb - 6.0)) { refresh() }
-            sheet?.dismiss()
-        }
-        vsButton(getString(R.string.editor_vol_up)) {
-            engineCall("set_clip_volume", JSONObject().put("clip_id", clipId).put("db", volDb + 6.0)) { refresh() }
-            sheet?.dismiss()
-        }
-        vsButton("0.5x") {
-            engineCall("set_clip_speed", JSONObject().put("clip_id", clipId).put("speed", 0.5)) { refresh() }
-            sheet?.dismiss()
-        }
-        vsButton("${speed}x") {
-            engineCall("set_clip_speed", JSONObject().put("clip_id", clipId).put("speed", if (speed >= 2.0) 1.0 else speed * 2.0)) { refresh() }
-            sheet?.dismiss()
-        }
-        vsButton(getString(R.string.editor_fade)) {
-            engineCall("set_clip_fade", JSONObject().put("clip_id", clipId).put("fade_in_ms", 1000L).put("fade_out_ms", 1000L)) { refresh() }
-            sheet?.dismiss()
-        }
-        root.addView(vsRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { setMargins(0, dp(6), 0, dp(6)) })
-
-        // Remove one effect at a time.
-        if (effects != null) {
-            for (i in 0 until effects.length()) {
-                val eid = effects.optJSONObject(i)?.optString("effect_id") ?: continue
-                actionRow(R.string.editor_remove_effect) {
-                    engineCall("remove_effect", JSONObject().put("clip_id", clipId).put("effect_id", eid)) { refresh() }
-                    sheet?.dismiss()
-                }
-                // Label per effect: the shared button shows the generic text,
-                // so set it on the row just added.
-                val last = root.getChildAt(root.childCount - 1)
-                if (last is Button) last.text = getString(R.string.editor_remove_effect_named, eid)
-            }
-        }
-
-        actionRow(R.string.editor_close) { sheet?.dismiss() }
-
-        val d = Dialog(this)
-        val scroll = ScrollView(this)
-        scroll.addView(root)
-        d.setContentView(scroll)
-        d.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        sheet = d
-        d.show()
-        // Populate the preset rows one per frame after the dialog is on
-        // screen, so the tap feels instant and the main thread never stalls.
-        fun addNext(i: Int) {
-            if (i >= deferredRows.size || d !== sheet) return
-            deferredRows[i]()
-            root.post { addNext(i + 1) }
-        }
-        root.post { addNext(0) }
+    private fun fmtSpeed(v: Double): String = when {
+        kotlin.math.abs(v - kotlin.math.round(v)) < 0.005 -> kotlin.math.round(v).toInt().toString()
+        else -> String.format("%.2f", v).trimEnd('0').trimEnd('.')
     }
 
     /** Pick a file, copy it where the engine can read it, and import it. */

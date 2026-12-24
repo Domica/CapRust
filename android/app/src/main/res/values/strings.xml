@@ -76,4 +76,17 @@
     <!-- Media bin: drag imported media onto a timeline row, or tap to append. -->
     <string name="editor_media_bin">Media bin — hold to drag onto timeline, tap to append</string>
     <string name="editor_media_bin_empty">No imported media yet</string>
+
+    <!-- Bottom tool row, CapCut/VivaCut-style editor layout. -->
+    <string name="editor_tool_add">Add</string>
+    <string name="editor_tool_edit">Edit</string>
+    <string name="editor_tool_effects_filters">Effects &amp; Filters</string>
+    <string name="editor_tool_speed">Speed</string>
+    <string name="editor_tool_ratio">Ratio</string>
+    <string name="editor_tool_undo">Undo</string>
+    <string name="editor_tool_redo">Redo</string>
+    <string name="editor_no_selection">Tap a clip on the timeline to select it.</string>
+    <string name="editor_ratio_current">Aspect %1$s · %2$s</string>
+    <string name="editor_ratio_locked">The aspect ratio is fixed when a project is created. Start a new project to change it.</string>
+    <string name="editor_remove_filter">Remove %1$s</string>
 </resources>

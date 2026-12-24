@@ -70,6 +70,10 @@ pub struct PhoneSession {
     /// Used so pressing play at the end of the timeline restarts at 0
     /// instead of spawning a renderer past the last frame (no output).
     pub total_duration_ms: u64,
+    /// Length of one frame at the project's rate, refreshed next to
+    /// [total_duration_ms]. A playhead within one frame of the end has no
+    /// frame left to show, so playback from there wraps to 0.
+    pub frame_ms: u64,
     /// The export that was asked for, and where it goes.
     pub pending_export: Option<PathBuf>,
     /// The export that is running.
@@ -95,6 +99,7 @@ impl PhoneSession {
             playing: false,
             last_tick: None,
             total_duration_ms: 0,
+            frame_ms: 34,
             pending_export: None,
             export_rx: None,
             export_progress: None,
@@ -146,8 +151,18 @@ impl SessionControl for PhoneSession {
         // would spawn ffmpeg at a timestamp with no frames. That emits
         // PACKET_END immediately, so the app looks like it can never replay.
         // Wrap to the beginning, the same rule render_preview() uses.
+        //
+        // A clamped seek lands at most one millisecond before the end
+        // (`total - 1`), which is still inside the last frame's span: ffmpeg
+        // has no frame to emit from there either. Treat the length of one
+        // frame at the project's rate as "the end" so a replay from a
+        // clamped seek wraps just like one from an unclamped seek past the
+        // end.
+        let frame_ms = self.frame_ms.max(1);
         let mut start_from_zero = || {
-            if self.total_duration_ms > 0 && self.playhead_ms >= self.total_duration_ms {
+            if self.total_duration_ms > 0
+                && self.playhead_ms.saturating_add(frame_ms) >= self.total_duration_ms
+            {
                 self.playhead_ms = 0;
             }
         };
@@ -174,7 +189,17 @@ impl SessionControl for PhoneSession {
                 }
             }
             "seek" | "seek_back" | "seek_fwd" => {
-                self.playhead_ms = at_ms.unwrap_or(0);
+                // The MCP layer resolves seek_back/seek_fwd into an absolute
+                // at_ms before it reaches the host, so all three land here
+                // with a concrete target. Clamp it inside the project so a
+                // seek past the end does not render a frame that is not there;
+                // a seek with no target (an older client) leaves the playhead
+                // where it was rather than jumping to 0.
+                let mut target = at_ms.unwrap_or(self.playhead_ms);
+                if self.total_duration_ms > 0 {
+                    target = target.min(self.total_duration_ms.saturating_sub(1));
+                }
+                self.playhead_ms = target;
                 self.last_tick = if self.playing { Some(now) } else { None };
             }
             other => return Err(format!("unknown transport action: {other}")),
@@ -308,6 +333,15 @@ impl Daemon {
             stream: Arc::new(StreamBridge::new()),
             stream_started_at_ms: None,
         })
+    }
+
+    /// Length of one frame at `rate`, rounded up to a whole millisecond
+    /// (never zero), so playback can tell "the last frame is done" from
+    /// "the playhead sits inside the last frame".
+    fn frame_ms(rate: &caprust_core::frame_rate::FrameRate) -> u64 {
+        let num = rate.num.max(1) as u64;
+        let den = rate.den.max(1) as u64;
+        (den * 1000).div_ceil(num).max(1)
     }
 
     /// The token the client has to send with every call.
@@ -558,6 +592,7 @@ impl Daemon {
             .max()
             .unwrap_or(0);
         self.session.total_duration_ms = total_ms;
+        self.session.frame_ms = Self::frame_ms(&self.project.frame_rate);
         let at = if total_ms > 0 && at >= total_ms {
             self.session.playhead_ms = 0;
             self.session.last_tick = Some(std::time::Instant::now());
@@ -673,6 +708,7 @@ impl Daemon {
             .map(|c| c.start_time_ms.saturating_add(c.duration_ms))
             .max()
             .unwrap_or(0);
+        self.session.frame_ms = Self::frame_ms(&self.project.frame_rate);
 
         if let Some(destination) = self.session.pending_export.take() {
             let (w, h) = self.project.project_dimensions();
@@ -716,5 +752,53 @@ impl Daemon {
         if done {
             self.session.export_rx = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Seeking past the end clamps inside the timeline, so the paused still
+    /// frame lands on the last frame instead of failing to render. Playing
+    /// from that clamped position wraps to 0 (the last frame has nothing
+    /// left to stream), so replay keeps working.
+    #[test]
+    fn seek_past_the_end_clamps_and_play_from_the_clamped_end_wraps() {
+        let mut s = PhoneSession::new();
+        s.total_duration_ms = 2000;
+        s.frame_ms = 34;
+
+        s.preview_transport("seek", Some(5000)).unwrap();
+        assert_eq!(s.playhead_ms, 1999, "seek clamps to the last millisecond");
+
+        s.preview_transport("play", None).unwrap();
+        assert_eq!(
+            s.playhead_ms, 0,
+            "playing from inside the last frame wraps to the start"
+        );
+    }
+
+    /// A seek with no target does not jump to 0; it leaves the playhead
+    /// where it was (an older client sending no at_ms).
+    #[test]
+    fn seek_without_a_target_keeps_the_playhead() {
+        let mut s = PhoneSession::new();
+        s.total_duration_ms = 2000;
+        s.frame_ms = 34;
+        s.preview_transport("seek", Some(700)).unwrap();
+        s.preview_transport("seek", None).unwrap();
+        assert_eq!(s.playhead_ms, 700);
+    }
+
+    /// Starting from a spot with frames ahead does not wrap.
+    #[test]
+    fn play_from_the_start_stays_at_zero() {
+        let mut s = PhoneSession::new();
+        s.total_duration_ms = 2000;
+        s.frame_ms = 34;
+        s.preview_transport("play", None).unwrap();
+        assert_eq!(s.playhead_ms, 0);
+        assert!(s.playing);
     }
 }
