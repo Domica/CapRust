@@ -84,6 +84,12 @@ class EditorActivity : Activity() {
     private var sheet: Dialog? = null
     /** Horizontal row of imported media chips that can be dragged. */
     private lateinit var mediaBinRow: LinearLayout
+    /** Binary preview stream port handed over by the daemon at startup. */
+    private var streamPort: Int = 0
+    /** Live video + audio preview, active while playing. */
+    private var streamPreview: StreamPreview? = null
+    /** Whether the streaming preview is currently active. */
+    private var isPlaying: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -116,12 +122,15 @@ class EditorActivity : Activity() {
         // The manifest declares orientation|screenSize so the activity is
         // not recreated on rotation: rebuild the current screen for the
         // new dimensions, keeping the engine, client and screen state.
+        // The preview ImageView is rebuilt, so stop the stream bound to it.
+        stopStreaming()
         previewTicker.removeCallbacks(previewRunnable)
         show(current)
     }
 
     override fun onDestroy() {
         sheet?.dismiss()
+        stopStreaming()
         previewTicker.removeCallbacks(previewRunnable)
         daemon.stop()
         client.disconnect()
@@ -132,6 +141,9 @@ class EditorActivity : Activity() {
 
     /** Rebuild the content view for [screen]. */
     private fun show(screen: Screen) {
+        // Leaving the editor rebuilds the preview ImageView, so the old
+        // stream is bound to a view that is no longer on screen.
+        if (current == Screen.Editor && screen != Screen.Editor) stopStreaming()
         current = screen
         setContentView(
             when (screen) {
@@ -764,12 +776,13 @@ class EditorActivity : Activity() {
     // ---- engine ---------------------------------------------------------
 
     private fun startEngine() {
-        daemon.start { ok, why, port, token ->
+        daemon.start { ok, why, port, token, sPort ->
             runOnUiThread {
                 if (!ok) {
                     status?.text = getString(R.string.editor_engine_failed, why)
                     return@runOnUiThread
                 }
+                streamPort = sPort
                 status?.text = getString(R.string.editor_listening, port)
                 client.setToken(token)
                 // The daemon listens on loopback; the app and the engine
@@ -790,9 +803,39 @@ class EditorActivity : Activity() {
     private val previewTicker = android.os.Handler(android.os.Looper.getMainLooper())
     private val previewRunnable = object : Runnable {
         override fun run() {
-            renderPreview()
+            // While playing, the binary stream drives the preview; polling
+            // preview_frame here would spawn a competing ffmpeg and advance
+            // the playhead a second time.
+            if (!isPlaying) renderPreview()
             previewTicker.postDelayed(this, 400)
         }
+    }
+
+    /** Start the live video + audio preview over the daemon's binary port. */
+    private fun startStreaming() {
+        if (isPlaying || streamPort <= 0) return
+        isPlaying = true
+        streamPreview = StreamPreview(
+            preview,
+            streamPort,
+            onEnded = {
+                // The timeline finished: pause the transport so the play
+                // button and the paused still frame stay in sync.
+                transport("pause")
+            },
+            onError = { msg ->
+                stopStreaming()
+                if (msg.isNotEmpty()) status?.text = getString(R.string.editor_call_failed, msg)
+                renderPreview()
+            },
+        ).also { it.start() }
+    }
+
+    /** Stop the live preview and free its audio track and ffmpeg process. */
+    private fun stopStreaming() {
+        streamPreview?.stop()
+        streamPreview = null
+        isPlaying = false
     }
 
     /** Ask the engine what is on the timeline and redraw the map. */
@@ -941,12 +984,33 @@ class EditorActivity : Activity() {
         }
     }
 
-    /** Drive the preview transport, then repaint the frame. */
+    /** Drive the preview transport, then sync the live stream or still frame. */
     private fun transport(action: String, byMs: Long? = null, atMs: Long? = null) {
         val args = JSONObject().put("action", action)
         byMs?.let { args.put("by_ms", it) }
         atMs?.let { args.put("at_ms", it) }
-        engineCall("preview_transport", args) { renderPreview() }
+        engineCall("preview_transport", args) {
+            // The engine owns the play state: ask it whether we are playing
+            // now rather than guessing from the button we pressed.
+            client.call("preview_status") { ok, text ->
+                runOnUiThread {
+                    val playing = if (ok) {
+                        try { JSONObject(text).optBoolean("playing") } catch (e: Exception) { false }
+                    } else false
+                    if (playing) {
+                        if (isPlaying) {
+                            // A seek while playing: the daemon published a
+                            // new stream on the same socket, so keep reading.
+                        } else {
+                            startStreaming()
+                        }
+                    } else {
+                        stopStreaming()
+                        renderPreview()
+                    }
+                }
+            }
+        }
     }
 
     // ---- clip actions ---------------------------------------------------

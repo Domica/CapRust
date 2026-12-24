@@ -26,7 +26,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
+use std::sync::Arc;
 
+use crate::stream::StreamBridge;
 use crate::{Paths, Session};
 
 /// What the daemon needs to run.
@@ -224,6 +226,12 @@ pub struct Daemon {
     /// mints a token at startup and hands it to the app. It never
     /// leaves the device.
     token: String,
+    /// The binary streaming preview socket, kept in sync with the
+    /// transport: play publishes a `MobilePreview`, pause/seek replace it.
+    stream: Arc<StreamBridge>,
+    /// The playhead the current `MobilePreview` was started at, so a
+    /// plain time-advance tick does not respawn the renderer.
+    stream_started_at_ms: Option<u64>,
 }
 
 /// The project a phone starts with when there is no saved one: empty,
@@ -266,6 +274,8 @@ impl Daemon {
             project_path: config.project_path,
             paths: config.paths,
             token,
+            stream: Arc::new(StreamBridge::new()),
+            stream_started_at_ms: None,
         })
     }
 
@@ -274,16 +284,18 @@ impl Daemon {
         &self.token
     }
 
-    /// Listen and serve, one client at a time.
+    /// Listen and serve, one control client at a time plus a binary
+    /// preview stream socket.
     ///
-    /// The port and the token are printed on stdout the moment they
-    /// are known, so the app that starts this does not have to guess
-    /// either: one line, `port token`.
+    /// The control port, the token and the stream port are printed on
+    /// stdout the moment they are known, so the app that starts this
+    /// does not have to guess either: one line, `port token stream_port`.
     pub fn serve(mut self, port: u16) -> Result<()> {
         let listener = TcpListener::bind(("127.0.0.1", port))
             .with_context(|| format!("listen on 127.0.0.1:{port}"))?;
         let actual = listener.local_addr()?.port();
-        println!("{} {}", actual, self.token);
+        let (stream_port, _stream_thread) = self.stream.serve()?;
+        println!("{} {} {}", actual, self.token, stream_port);
         use std::io::Write as _;
         std::io::stdout().flush().ok();
 
@@ -362,8 +374,89 @@ impl Daemon {
         // Anything the session recorded is done now, with the project
         // free.
         self.run_pending();
+        // Keep the binary streaming preview in step with the transport.
+        // Only transport actions drive it: play/toggle/seek while playing
+        // (re)spawn the renderer at the playhead; pause tears it down.
+        let transport_action = request
+            .get("params")
+            .and_then(|p| p.get("arguments"))
+            .and_then(|a| a.get("action"))
+            .and_then(Value::as_str)
+            .filter(|_| {
+                request
+                    .get("params")
+                    .and_then(|p| p.get("name"))
+                    .and_then(|n| n.as_str())
+                    == Some("preview_transport")
+            });
+        self.sync_stream(transport_action);
         let _ = id;
         reply
+    }
+
+    /// Start, restart or stop the streaming preview after a transport
+    /// action. Play/seek spawn one long-lived ffmpeg at the playhead;
+    /// pause drops it so no renderer keeps burning CPU.
+    fn sync_stream(&mut self, action: Option<&str>) {
+        let Some(_action) = action else { return };
+        if !self.session.playing {
+            self.stream.clear();
+            self.stream_started_at_ms = None;
+            return;
+        }
+        let at = self.session.playhead_ms;
+        match self.start_stream(at) {
+            Ok(()) => self.stream_started_at_ms = Some(at),
+            Err(e) => {
+                tracing::warn!("could not start the streaming preview: {e:#}");
+                self.stream.clear();
+                self.stream_started_at_ms = None;
+            }
+        }
+    }
+
+    /// Build the plan at the playhead and publish a `MobilePreview` into
+    /// the stream bridge.
+    fn start_stream(&mut self, at_ms: u64) -> Result<()> {
+        use caprust_core::project::VideoEncoder;
+        use caprust_media_io::export::RateMode;
+        use caprust_media_io::export_graph::plan_from_project;
+
+        let (pw, ph) = self.project.project_dimensions();
+        // Cap the long side at 360 px for phone CPU: portrait 9:16 becomes
+        // ~202x360, portrait MJPEG at q=5 is a few KB per frame.
+        let (w, h) = caprust_media_io::player::preview_size(pw, ph, 360);
+        let (fps_num, fps_den) = (
+            self.project.frame_rate.num as i64,
+            self.project.frame_rate.den as i64,
+        );
+        let plan = plan_from_project(
+            &self.project,
+            w,
+            h,
+            fps_num,
+            fps_den,
+            23,
+            RateMode::Vbr,
+            8000,
+            "veryfast",
+            &self.paths.models_dir,
+            at_ms,
+            VideoEncoder::H264Cpu,
+        )?;
+        let pcm = self
+            .paths
+            .work_dir
+            .join("preview")
+            .join(format!("stream-{}.pcm", std::process::id()));
+        let (preview, rx) = caprust_media_io::mobile_preview::MobilePreview::spawn(
+            &self.paths.ffmpeg,
+            &plan,
+            at_ms,
+            &pcm,
+        )?;
+        self.stream.publish(preview, rx);
+        Ok(())
     }
 
     /// The preview, answered with the project to ourselves.

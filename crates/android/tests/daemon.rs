@@ -2,7 +2,7 @@
 //! JSON out, and the same calls the companion app makes against the
 //! desktop.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -497,4 +497,92 @@ fn playing_through_the_end_never_reports_frame_file_missing() {
             .unwrap_or("");
         assert!(!text.is_empty(), "a frame came back on tick");
     }
+}
+
+/// The real streaming preview: play the timeline, then read the binary
+/// stream socket the phone app uses and confirm JPEG frames arrive.
+#[test]
+fn play_streams_jpeg_frames_over_the_binary_socket() {
+    if !have_ffmpeg() {
+        eprintln!("no ffmpeg on this machine: the test has nothing to say");
+        return;
+    }
+    let dir = scratch("stream_socket");
+    let clip = sample_video(&dir);
+    let bin = env!("CARGO_BIN_EXE_caprust-androidd");
+    let mut child = std::process::Command::new(bin)
+        .args([
+            "--ffmpeg",
+            "ffmpeg",
+            "--ffprobe",
+            "ffprobe",
+            "--models",
+            dir.join("models").to_string_lossy().as_ref(),
+            "--work",
+            dir.join("work").to_string_lossy().as_ref(),
+            "--project",
+            dir.join("project.caprust").to_string_lossy().as_ref(),
+        ])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("the daemon binary runs");
+    use std::io::BufRead;
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .expect("the daemon prints its startup line");
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    assert_eq!(
+        parts.len(),
+        3,
+        "startup line is 'port token stream_port': {line:?}"
+    );
+    let port: u16 = parts[0].parse().unwrap();
+    let token = parts[1];
+    let stream_port: u16 = parts[2].parse().unwrap();
+
+    let mut c = Client::connect(port, token);
+    let media = c.result_json("add_media", json!({"path": clip.to_string_lossy()}));
+    let media_id = media.get("media_id").and_then(|i| i.as_str()).unwrap();
+    c.result(
+        "add_clip_to_timeline",
+        json!({"media_id": media_id, "track_index": 1, "start_ms": 0}),
+    );
+
+    // Connect the binary stream socket before pressing play, just like the
+    // Kotlin editor does.
+    let stream =
+        TcpStream::connect(("127.0.0.1", stream_port)).expect("stream socket is listening");
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(15)))
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    c.result_json("preview_transport", json!({"action": "play"}));
+
+    let mut videos = 0;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(12);
+    while videos < 3 && std::time::Instant::now() < deadline {
+        let mut head = [0u8; 5];
+        reader
+            .read_exact(&mut head)
+            .expect("a framed packet header");
+        let kind = head[0];
+        let len = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
+        let mut payload = vec![0u8; len];
+        reader
+            .read_exact(&mut payload)
+            .expect("a framed packet payload");
+        if kind == 1 {
+            assert_eq!(&payload[0..2], &[0xFF, 0xD8], "video packet is a JPEG");
+            videos += 1;
+        }
+    }
+    c.result_json("preview_transport", json!({"action": "pause"}));
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        videos >= 3,
+        "expected at least 3 streamed JPEG frames, got {videos}"
+    );
 }

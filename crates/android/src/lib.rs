@@ -29,6 +29,7 @@ use caprust_media_io::exporter::ExportEvent;
 use uuid::Uuid;
 
 pub mod daemon;
+pub mod stream;
 
 /// Where the engine keeps its files: the preview frames it renders and
 /// the export it makes.

@@ -13,11 +13,11 @@ import java.io.File
  * run a binary from, since Android 10 stopped letting apps run files
  * out of their own data directory.
  *
- * The daemon prints one line when it is listening: the port and the
- * token. The token is not a secret from anybody: the daemon and the
- * app are the same device on loopback. It is there because the server
- * asks every call to carry one, and the server is not the one that
- * decides.
+ * The daemon prints one line when it is listening: the control port,
+ * the token, and the binary preview stream port. The token is not a
+ * secret from anybody: the daemon and the app are the same device on
+ * loopback. It is there because the server asks every call to carry
+ * one, and the server is not the one that decides.
  */
 class Daemon(private val ctx: Context) {
 
@@ -46,18 +46,19 @@ class Daemon(private val ctx: Context) {
     private fun workDir(): File = File(ctx.filesDir, "work").apply { mkdirs() }
 
     /**
-     * Start the engine and hand the port and the token over.
+     * Start the engine and hand the control port, the token and the
+     * preview stream port over.
      *
      * The call is made on a thread of its own: the daemon's first
-     * line only comes after it has bound its socket, and reading it
+     * line only comes after it has bound its sockets, and reading it
      * on the main thread would block the window.
      */
-    fun start(then: (Boolean, String, Int, String) -> Unit) {
+    fun start(then: (Boolean, String, Int, String, Int) -> Unit) {
         stop()
         val native = File(ctx.applicationInfo.nativeLibraryDir)
         val exe = File(native, LIB)
         if (!exe.exists()) {
-            then(false, "the engine is not in the app: ${exe.path}", 0, "")
+            then(false, "the engine is not in the app: ${exe.path}", 0, "", 0)
             return
         }
         val work = workDir()
@@ -80,7 +81,7 @@ class Daemon(private val ctx: Context) {
                 .start()
         } catch (e: Exception) {
             Log.e(TAG, "the engine did not start", e)
-            then(false, e.message ?: "the engine did not start", 0, "")
+            then(false, e.message ?: "the engine did not start", 0, "", 0)
             return
         }
         this.process = process
@@ -105,13 +106,14 @@ class Daemon(private val ctx: Context) {
                 null
             }
             if (line.isNullOrEmpty()) {
-                then(false, "the engine did not say which port it is on", 0, "")
+                then(false, "the engine did not say which port it is on", 0, "", 0)
                 return@Thread
             }
             val parts = line.trim().split(" ")
             val port = parts.getOrNull(0)?.toIntOrNull() ?: 0
             val token = parts.getOrNull(1) ?: ""
-            then(port > 0, if (port > 0) "" else "the engine said '$line'", port, token)
+            val streamPort = parts.getOrNull(2)?.toIntOrNull() ?: 0
+            then(port > 0, if (port > 0) "" else "the engine said '$line'", port, token, streamPort)
         }.apply { isDaemon = true }.start()
     }
 

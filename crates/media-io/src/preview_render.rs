@@ -99,7 +99,7 @@ pub struct PreviewRenderer {
 /// `-loop 1`, everything else a fast input-side `-ss` + `-t` window.
 /// One source of truth so the streaming preview and single-frame
 /// captures seek identically.
-fn push_plan_inputs(args: &mut Vec<String>, plan: &RenderPlan, fps: f64) {
+pub(crate) fn push_plan_inputs(args: &mut Vec<String>, plan: &RenderPlan, fps: f64) {
     // Images need -loop 1; everything else is plain -i.
     let image_indices: std::collections::HashSet<usize> = plan
         .video_clips
