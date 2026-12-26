@@ -4,6 +4,24 @@ Items discussed but not committed to a release. Prioritize before starting any.
 
 ---
 
+## Implemented in 0.9.50 (2026-12-26)
+
+- Android streaming preview (video + audio) over the loopback binary socket,
+  persistent ffmpeg pipeline, `StreamBridge` with per-client generations —
+  DONE.
+- CapCut/VivaCut-style Android editor layout: top bar, flexible preview,
+  multi-track timeline under it, inline tool sheets, bottom tool row —
+  DONE.
+- Android timeline clip drag/move, media-bin drag-to-timeline, seek and
+  selection — DONE.
+- Real imported clip durations via shipped `libffprobe.so` per ABI with
+  ffmpeg fallback — DONE.
+- Android replay/seek wrap using project frame length, PCM frame alignment
+  for audio, preview polling starvation fix, rotation survival — DONE.
+- MCP `list_clips` exposes `fade_in_ms` / `fade_out_ms` — DONE.
+
+---
+
 ## Implemented in 0.9.49 (2026-12-23)
 
 - OS drag & drop from the file explorer — DONE. Media dropped onto a

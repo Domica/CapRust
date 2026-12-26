@@ -15,8 +15,8 @@ android {
         // socket to a desktop.
         minSdk = 21
         targetSdk = 34
-        versionCode = 43
-        versionName = "0.9.49"
+        versionCode = 44
+        versionName = "0.9.50"
     }
 
     buildTypes {

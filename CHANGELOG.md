@@ -2,6 +2,24 @@
 
 All notable changes to CapRust. Format loosely follows Keep a Changelog.
 
+## [0.9.50] - 2026-12-26
+
+### Added
+- **Android streaming preview (video + audio).** The editor now plays the project over a second loopback socket instead of polling rendered JPEG frames: a persistent `MobilePreview` ffmpeg pipeline streams MJPEG video frames and 48 kHz stereo 16-bit PCM audio as length-prefixed packets (`StreamBridge`, with per-client generations so the newest viewer wins and stale writers retire). The app decodes video into the preview and plays PCM through `AudioTrack`, with a play/pause overlay, live timecode and a playhead that tracks playback.
+- **CapCut-style Android editor layout.** After New or Load project the editor follows the five-zone arrangement used by CapCut/VivaCut/EasyCut: top bar (back, project title, Export), flexible preview with timecode and play overlay, multi-track timeline directly under the preview (ruler, playhead, per-track rows, clip blocks), a one-line status, and a horizontally scrollable bottom tool row (Add, Edit, Effects & Filters, Speed, Ratio, Undo/Redo). Tools open as inline sheets above the tool row instead of modal dialogs: media bin with drag-to-timeline, clip edit (split, length ±1 s, volume, fade, speed, transitions/filters/effects with applied badges and one-tap effect removal), speed presets, aspect/ratio info.
+- **Android timeline editing.** Clips can be dragged to move across time and tracks (100 ms snap), the media bin can be dragged onto a lane to insert at that point, the ruler/empty area seeks, and a tap selects a clip. Project aspect ratio, resolution and frame rate are read from `get_project_summary` and drive the timeline/preview geometry.
+- **Android media import.** Imported media is probed with the shipped `libffprobe.so` (packaged per ABI and verified in CI), with an ffmpeg duration fallback when the probe is missing, so imported clips get real durations instead of 0 s. New `set_clip_duration` path is exposed through MCP.
+
+### Fixed
+- **Android replay.** Pressing play at or within one frame of the end now wraps the playhead to 0 using the project's frame length (`frame_ms`), instead of spawning ffmpeg at a timestamp with no frames and emitting only `PACKET_END`. Seeking past the end clamps inside the timeline, and a seek without `at_ms` keeps the playhead. Three unit tests cover the clamp/wrap/target rules.
+- **Android audio crackle.** PCM chunks are floored to whole stereo frames before `AudioTrack.write()`, stopping the phase-shift crackle at chunk boundaries.
+- **Android responsiveness.** `preview_frame` polling no longer starves other engine calls (assets cache, dirty flag), the old modal clip sheet with ~180 buttons was removed, and the editor survives rotation without returning to the home screen.
+- **Android preview frame missing.** Tail-of-play seeks are clamped/retried with a black-frame fallback, and the timeline is always visible after import.
+- **MCP `list_clips`** now reports `fade_in_ms` and `fade_out_ms` so the Android edit sheet can show and toggle fades without guessing.
+
+### Notes
+- Version bumped to 0.9.50 across the Rust workspace, both Android modules (`versionCode` 44), README, full_readme, docs landing page and CHANGELOG.
+
 ## [0.9.49] - 2026-12-23
 
 ### Added

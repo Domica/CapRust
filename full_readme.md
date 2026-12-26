@@ -13,7 +13,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 [![CI](https://github.com/Domica/CapRust/actions/workflows/ci.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/ci.yml)
 [![Nightly](https://github.com/Domica/CapRust/actions/workflows/nightly.yml/badge.svg)](https://github.com/Domica/CapRust/actions/workflows/nightly.yml)
 [![Downloads](https://img.shields.io/github/downloads-pre/Domica/CapRust/total?label=downloads&color=blue)](https://github.com/Domica/CapRust/releases)
-[![Version](https://img.shields.io/badge/version-0.9.49-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.9.50-blue.svg)](CHANGELOG.md)
 [![Website](https://img.shields.io/badge/website-caprust-4ade80)](https://domica.github.io/CapRust/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Rust](https://img.shields.io/badge/rust-1.91%2B-orange.svg)](https://www.rust-lang.org/)
@@ -27,7 +27,7 @@ This is the full readme. For the short overview, see [README.md](README.md).
 **Windows 10 / 11, 64-bit.** Grab the latest installer from the
 [Releases page](https://github.com/Domica/CapRust/releases/latest):
 
-1. Run `CapRust-0.9.49-win64-setup.exe`.
+1. Run `CapRust-0.9.50-win64-setup.exe`.
 2. The wizard installs per-user by default (no UAC prompt). Pick
    "Install for all users" if you prefer Program Files.
 3. Launch CapRust from the Start Menu.
@@ -417,6 +417,7 @@ See [CHANGELOG.md](CHANGELOG.md) for full per-release notes.
 
 | Version | Date | Highlights |
 |---|---|---|
+| **0.9.50** | 2026-12-26 | Android editor overhaul: real streaming preview with video and audio, a CapCut/VivaCut-style layout (top bar, preview, multi-track timeline, inline tool sheets), clip drag/move and media-bin drag-to-timeline, real imported clip durations via `libffprobe.so`, and replay/audio/tap fixes. |
 | **0.9.49** | 2026-12-23 | OS drag & drop from the file explorer now works end-to-end: drop media onto the timeline to import it and insert a clip at the cursor in one undo step, or drop a `.caprust` project to open it (with an unsaved-changes guard). |
 | **0.9.48** | 2026-12-20 | UI modernisation in three phases: shared elevation surfaces, gradients and bold active icons; eased micro-interactions with a Reduce motion switch; four curated theme presets that never overwrite hand-edited colours, plus a refreshed first-run welcome tour. Default layout and all editor behaviour unchanged. |
 | **0.9.47** | 2026-12-20 | Camera overlay: import an already recorded video as a picture-in-picture bubble, or record a live camera / RTSP stream with the shipped ffmpeg into `<recordings_dir>/camera`. Adjustable size and nine anchors (centre, four edges, four corners); chroma key/green screen works because the overlay is a normal Video clip. New `camera_recordings_dir` and `camera_device` settings in Paths, all five UI languages updated. |
